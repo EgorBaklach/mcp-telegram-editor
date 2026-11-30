@@ -3,15 +3,10 @@
 use Magistrale\Agents\{AgyAgent, HermesAgent};
 
 return [
-    'drivers' => [
-        'agy' => AgyAgent::class,
-        'hermes' => HermesAgent::class,
-    ],
-    'timeout' => 600,
-    'agy' => [
-        'endpoint' => function(string $prompt, string $home, int $timeout = 600)
+    AgyAgent::class => [
+        'endpoint' => function(string $prompt, string $model, string $home)
         {
-            return [['agy', '--dangerously-skip-permissions', '--print-timeout', $timeout.'s', '-p', $prompt], null, ['HTTP_PROXY' => false, 'HTTPS_PROXY' => false, 'HOME' => $home]];
+            return [['agy', '--dangerously-skip-permissions', '--print-timeout', '1200s', '--model', $model, '-p', $prompt], null, ['HTTP_PROXY' => false, 'HTTPS_PROXY' => false, 'HOME' => $home], null, null];
         },
         'links' => [
             '.gemini/AGENTS.md',
@@ -25,5 +20,7 @@ return [
             '.gemini/antigravity-cli/cache',
         ],
     ],
-    'hermes' => [],
+    HermesAgent::class => [
+        'endpoint' => fn(string $prompt) => ''
+    ],
 ];

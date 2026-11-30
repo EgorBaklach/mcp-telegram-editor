@@ -4,7 +4,6 @@ use App\Dispatchers\Source\ReportDispatcher;
 use App\Models\{FLOrder, HHVacancy, OpenRouterModel};
 use Cli\Commands\{SourceMonitorCommand, SourceReportCommand};
 use Illuminate\Database\Capsule\Manager as Capsule;
-use League\Container\DefinitionContainerInterface;
 use League\Plates\Engine as Template;
 use Magistrale\Agents\{AgyAgent, HermesAgent};
 use Magistrale\Contracts\RedisInterface;
@@ -66,15 +65,16 @@ class SourceMonitorTest extends TestCase
     public function testSourceMonitorCommandSuccessLifecycle(): void
     {
         $expectedHome = sys_get_temp_dir().'/agy-home-openrouter';
+        $agents = $this->container->get('agents');
 
-        $okAgent = new class($this->container, $this->fs, $expectedHome) extends AgyAgent
+        $okAgent = new class($this->fs, $agents[AgyAgent::class], $expectedHome) extends AgyAgent
         {
-            public function __construct(DefinitionContainerInterface $container, Filesystem $fs, private string $home)
+            public function __construct(Filesystem $fs, array $options, private string $home)
             {
-                parent::__construct($container, $fs);
+                parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt): Process
+            protected function process(string $prompt, array $command = []): Process
             {
                 return new Process(['php', '-r', 'if(!is_dir(getenv("HOME")."/.gemini/antigravity-cli")) exit(1); echo "No new models";'], null, ['HOME' => $this->home]);
             }
@@ -82,7 +82,7 @@ class SourceMonitorTest extends TestCase
 
         $this->container->add(AgyAgent::class, $okAgent);
 
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => 'agy']), new NullOutput()));
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertDirectoryDoesNotExist($expectedHome);
         $this->assertFalse($this->redis->locked('lock:source:openrouter', 10));
     }
@@ -91,10 +91,11 @@ class SourceMonitorTest extends TestCase
     public function testSourceMonitorCommandFailureCleanup(): void
     {
         $expectedHome = sys_get_temp_dir().'/agy-home-openrouter';
+        $agents = $this->container->get('agents');
 
-        $failAgent = new class($this->container, $this->fs) extends AgyAgent
+        $failAgent = new class($this->fs, $agents[AgyAgent::class]) extends AgyAgent
         {
-            protected function process(string $prompt): Process
+            protected function process(string $prompt, array $command = []): Process
             {
                 return new Process(['php', '-r', 'fwrite(STDERR, "Fatal agent error"); exit(1);']);
             }
@@ -102,7 +103,7 @@ class SourceMonitorTest extends TestCase
 
         $this->container->add(AgyAgent::class, $failAgent);
 
-        $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--openrouter' => 'agy']), new NullOutput()));
+        $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertDirectoryDoesNotExist($expectedHome);
         $this->assertFalse($this->redis->locked('lock:source:openrouter', 10));
     }
@@ -111,16 +112,17 @@ class SourceMonitorTest extends TestCase
     public function testCommandSkipsWhenAlreadyLocked(): void
     {
         $this->assertFalse($this->redis->locked('lock:source:openrouter', 60));
+        $agents = $this->container->get('agents');
 
         $called = false;
-        $agent = new class($this->container, $this->fs, $called) extends AgyAgent
+        $agent = new class($this->fs, $agents[AgyAgent::class], $called) extends AgyAgent
         {
-            public function __construct(DefinitionContainerInterface $container, Filesystem $fs, private bool &$called)
+            public function __construct(Filesystem $fs, array $options, private bool &$called)
             {
-                parent::__construct($container, $fs);
+                parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt): Process
+            protected function process(string $prompt, array $command = []): Process
             {
                 $this->called = true; return new Process(['php', '-v']);
             }
@@ -128,17 +130,37 @@ class SourceMonitorTest extends TestCase
 
         $this->container->add(AgyAgent::class, $agent);
 
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => 'agy']), new NullOutput()));
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertFalse($called);
         $this->assertTrue($this->redis->locked('lock:source:openrouter', 60));
     }
 
-    #[TestDox('SourceMonitorCommand и CommandMixin: возвращают INVALID без флага, FAILURE без имени агента и SUCCESS при валидном агенте')]
-    public function testSourceMonitorCommandExitCodesAndAgentSelection(): void
+    #[TestDox('AgentProvider и SourceMonitorCommand: прокидывают конфиг command в Process без 60s-лимита и поддерживают драйверы источников')]
+    public function testSourceMonitorCommandExitCodesAndAgentProvider(): void
     {
-        $agent = new class($this->container, $this->fs) extends AgyAgent
+        $inspector = new class($this->fs, $this->container->get('agents')[AgyAgent::class]) extends AgyAgent
         {
-            protected function process(string $prompt): Process
+            public function buildProcess(string $prompt, array $command = []): Process
+            {
+                return $this->process($prompt, $command);
+            }
+        };
+
+        $commands = $this->container->get('commands');
+        $inspector->prepare('openrouter');
+        $openrouterProcess = $inspector->buildProcess('prompt-or', $commands[SourceMonitorCommand::class]['openrouter']['command']);
+        $this->assertNull($openrouterProcess->getTimeout());
+        $this->assertStringContainsString('\'--model\' \'gemini-4-carbon-high\' \'-p\' \'prompt-or\'', $openrouterProcess->getCommandLine());
+        $inspector->cleanup();
+
+        $inspector->prepare('fl');
+        $flProcess = $inspector->buildProcess('prompt-fl', $commands[SourceMonitorCommand::class]['fl']['command']);
+        $this->assertStringContainsString('\'--model\' \'gemini-3.8-flash-high\' \'-p\' \'prompt-fl\'', $flProcess->getCommandLine());
+        $inspector->cleanup();
+
+        $agent = new class($this->fs, $this->container->get('agents')[AgyAgent::class]) extends AgyAgent
+        {
+            protected function process(string $prompt, array $command = []): Process
             {
                 return new Process(['php', '-r', 'echo "OK";']);
             }
@@ -149,19 +171,12 @@ class SourceMonitorTest extends TestCase
 
         $this->assertSame(Command::INVALID, $this->command->run(new ArrayInput([]), $output));
 
-        $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--openrouter' => null]), $output));
-        $this->assertStringContainsString('Укажите доступного AI-агента', $output->fetch());
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => true]), $output));
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--fl' => true]), $output));
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--hh' => true]), $output));
 
-        $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--openrouter' => 'unknown']), $output));
-
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => 'agy']), $output));
-
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--fl' => 'agy']), $output));
-
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--hh' => 'agy']), $output));
-
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => 'hermes']), $output));
-        $this->assertInstanceOf(HermesAgent::class, $this->container->get(HermesAgent::class));
+        $this->assertInstanceOf(HermesAgent::class, $hermes = $this->container->get(HermesAgent::class));
+        $this->assertTrue($hermes->run('test'));
     }
 
     #[TestDox('SourceReportCommand и ReportDispatcher: агрегируют 24-часовую воронку из БД и отправляют сводный отчёт по шаблону report.plate.php')]

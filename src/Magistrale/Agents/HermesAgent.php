@@ -2,18 +2,18 @@
 
 class HermesAgent extends AbstractAgent
 {
-    public function prepare(string $source): void {}
+    public function prepare(string $source, string $model): void {}
 
-    public function run(string $prompt): bool
+    public function run(string $prompt, array $command = []): bool
     {
-        $this->initialize();
+        $this->initialize($command);
         $this->session();
         $this->prompt($prompt);
 
         return true;
     }
 
-    protected function initialize(): void {}
+    protected function initialize(array $command = []): void {}
 
     protected function session(): void {}
 

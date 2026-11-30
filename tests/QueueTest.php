@@ -1,7 +1,6 @@
 <?php namespace Tests;
 
 use Cli\Commands\QueueManagerCommand;
-use League\Container\DefinitionContainerInterface;
 use Magistrale\Agents\AgyAgent;
 use Magistrale\Contracts\RedisInterface;
 use Magistrale\Dispatchers\Queue\WorkDispatcher;
@@ -69,6 +68,8 @@ class QueueTest extends TestCase
 
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('@15minutes', $ts0600));
         $this->assertNull($this->dispatcher->cron('@15minutes', $ts0610));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@30minutes', $ts0600));
+        $this->assertNull($this->dispatcher->cron('@30minutes', $ts0620));
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('20,40 * * * *', $ts0620));
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('0-20 5-7 * * 1-5', $ts0610));
         $this->assertNull($this->dispatcher->cron('25-50 5-7 * * 1-5', $ts0610));
@@ -113,15 +114,16 @@ class QueueTest extends TestCase
     {
         $executed = [];
         $dispatcher = $this->dispatcher;
+        $agents = $this->container->get('agents');
 
-        $agent = new class($this->container, $this->fs, $executed, $dispatcher) extends AgyAgent
+        $agent = new class($this->fs, $agents[AgyAgent::class], $executed, $dispatcher) extends AgyAgent
         {
-            public function __construct(DefinitionContainerInterface $container, Filesystem $fs, private array &$executed, private WorkDispatcher $dispatcher)
+            public function __construct(Filesystem $fs, array $options, private array &$executed, private WorkDispatcher $dispatcher)
             {
-                parent::__construct($container, $fs);
+                parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt): Process
+            protected function process(string $prompt, array $command = []): Process
             {
                 $this->executed[] = $this->dispatcher->redis->command(['GET', $this->dispatcher->config['keys']['active']]);
 
@@ -133,27 +135,27 @@ class QueueTest extends TestCase
 
         $this->container->add(AgyAgent::class, $agent);
 
-        $this->dispatcher->cron('0 */6 * * *', mktime(6, 0, 0, 10, 29, 2026))?->push('source:monitor --openrouter=agy');
-        $this->dispatcher->push('source:monitor --invalid=agy');
-        $this->dispatcher->push('source:monitor --fl=agy');
-        $this->dispatcher->push('source:monitor --hh=agy');
-        $this->assertSame(['source:monitor --openrouter=agy', 'source:monitor --invalid=agy', 'source:monitor --fl=agy', 'source:monitor --hh=agy'], $this->dispatcher->pending());
+        $this->dispatcher->cron('0 */6 * * *', mktime(6, 0, 0, 10, 29, 2026))?->push('source:monitor --openrouter');
+        $this->dispatcher->push('source:monitor --invalid');
+        $this->dispatcher->push('source:monitor --fl');
+        $this->dispatcher->push('source:monitor --hh');
+        $this->assertSame(['source:monitor --openrouter', 'source:monitor --invalid', 'source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
         $output = new BufferedOutput();
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
 
-        $this->assertSame(['source:monitor --openrouter=agy'], $executed);
+        $this->assertSame(['source:monitor --openrouter'], $executed);
         $this->assertNull($this->redis->command(['GET', $this->dispatcher->config['keys']['active']]));
-        $this->assertSame(['source:monitor --invalid=agy', 'source:monitor --fl=agy', 'source:monitor --hh=agy'], $this->dispatcher->pending());
+        $this->assertSame(['source:monitor --invalid', 'source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
         $this->assertStringContainsString('Очередь поставлена на паузу', $output->fetch());
-        $this->assertSame(['source:monitor --invalid=agy', 'source:monitor --fl=agy', 'source:monitor --hh=agy'], $this->dispatcher->pending());
+        $this->assertSame(['source:monitor --invalid', 'source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
         $this->redis->unlock($this->dispatcher->config['keys']['paused']);
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
-        $this->assertStringContainsString('Ошибка выполнения задачи source:monitor --invalid=agy', $output->fetch());
-        $this->assertSame(['source:monitor --openrouter=agy', 'source:monitor --fl=agy', 'source:monitor --hh=agy'], $executed);
+        $this->assertStringContainsString('Ошибка выполнения задачи source:monitor --invalid', $output->fetch());
+        $this->assertSame(['source:monitor --openrouter', 'source:monitor --fl', 'source:monitor --hh'], $executed);
         $this->assertSame([], $this->dispatcher->pending());
     }
 }

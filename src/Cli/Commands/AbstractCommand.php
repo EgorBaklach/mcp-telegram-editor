@@ -50,9 +50,9 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
         {
             if(!$this->hasOption($option)) continue;
 
-            if($this->redis->locked($lock = $config['lock']))
+            if($this->redis->locked($config['lock']))
             {
-                $this->logger->comment('Опция '.$option.' уже обрабатывается (lock: '.$lock.'). Пропуск.'); return Command::SUCCESS;
+                $this->logger->comment('Опция '.$option.' уже обрабатывается (lock: '.$config['lock'].'). Пропуск.'); return Command::SUCCESS;
             }
 
             try
@@ -61,7 +61,7 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
             }
             finally
             {
-                $this->redis->unlock($lock);
+                $this->redis->unlock($config['lock']);
             }
         }
 

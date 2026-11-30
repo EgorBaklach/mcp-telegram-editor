@@ -3,6 +3,7 @@
 use App\Dispatchers\Source\ReportDispatcher;
 use App\Models\{FLOrder, HHVacancy, OpenRouterModel};
 use Cli\Commands\{HelloWorldCommand, MigrateCommand, QueueManagerCommand, SourceMonitorCommand, SourceReportCommand};
+use Magistrale\Agents\AgyAgent;
 use Magistrale\Dispatchers\Migration\{CreateDispatcher, DownDispatcher, UpDispatcher};
 use Magistrale\Dispatchers\Queue\{ClearDispatcher, RemoveDispatcher, StatusDispatcher, SwitchDispatcher, WorkDispatcher};
 use Symfony\Component\Console\Input\InputOption;
@@ -43,7 +44,7 @@ return [
             'lock' => 'lock:queue:switch',
         ],
         'remove' => [
-            'option' => [null, InputOption::VALUE_OPTIONAL, 'Удалить конкретную задачу из очереди (например, --remove=fl:agy)', false],
+            'option' => [null, InputOption::VALUE_OPTIONAL, 'Удалить конкретную задачу из очереди (например, --remove="source:monitor --fl")', false],
             'dispatcher' => RemoveDispatcher::class,
             'lock' => 'lock:queue:remove',
         ],
@@ -55,17 +56,20 @@ return [
     ],
     SourceMonitorCommand::class => [
         'openrouter' => [
-            'option' => [null, InputOption::VALUE_OPTIONAL, 'Запустить мониторинг бесплатных AI-моделей OpenRouter через указанного агента (например, --openrouter=agy)', false],
+            'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг бесплатных AI-моделей OpenRouter'],
+            'agent' => [AgyAgent::class, 'gemini-4-neon-xhigh'],
             'model' => OpenRouterModel::class,
             'lock' => 'lock:source:openrouter',
         ],
         'fl' => [
-            'option' => [null, InputOption::VALUE_OPTIONAL, 'Запустить мониторинг новых заказов FL.ru через указанного агента (например, --fl=agy)', false],
+            'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых заказов FL.ru'],
+            'agent' => [AgyAgent::class, 'gemini-3.8-flash-high'],
             'model' => FLOrder::class,
             'lock' => 'lock:source:fl',
         ],
         'hh' => [
-            'option' => [null, InputOption::VALUE_OPTIONAL, 'Запустить мониторинг новых вакансий HH.ru через указанного агента (например, --hh=agy)', false],
+            'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых вакансий HH.ru'],
+            'agent' => [AgyAgent::class, 'gemini-3.8-flash-high'],
             'model' => HHVacancy::class,
             'lock' => 'lock:source:hh',
         ],

@@ -13,20 +13,13 @@ class SourceMonitorCommand extends AbstractCommand implements ObservableInterfac
 
     public function handle(string $source, array $config, mixed $payload = null): bool
     {
-        $drivers = $this->callback->array('get', $this->container->get('agents'), 'drivers');
-
-        if(!$payload || !isset($drivers[$payload]))
-        {
-            return $this->logger->error('Укажите доступного AI-агента ('.implode(', ', array_keys($drivers)).') через --'.$source.'=ИМЯ_АГЕНТА');
-        }
-
-        /** @var AgentInterface $agent */ $agent = $this->container->get($drivers[$payload]);
+        [$agent, $model] = $config['agent']; $agent = $this->container->get($agent);
 
         try
         {
-            $this->logger->comment('Запуск AI-агента ('.$payload.') для источника '.$source.'...');
+            $this->logger->comment('Запуск AI-агента ('.$agent::class.') модель ('.$model.') для источника '.$source.'...');
 
-            $agent->prepare($source);
+            $agent->prepare($source, $model);
 
             if(!$agent->run('Активируй скилл source-monitor и выполни pipeline для источника: '.$source))
             {

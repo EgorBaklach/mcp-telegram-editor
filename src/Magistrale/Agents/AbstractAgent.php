@@ -1,20 +1,26 @@
 <?php namespace Magistrale\Agents;
 
-use League\Container\DefinitionContainerInterface;
 use Magistrale\Contracts\AgentInterface;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 
 abstract class AbstractAgent implements AgentInterface
 {
-    protected array $options;
+    protected array $commands = [];
 
     protected string $output = '';
 
     protected string $error = '';
 
-    public function __construct(DefinitionContainerInterface $container, protected readonly Filesystem $fs)
+    public function __construct(protected readonly Filesystem $fs, protected array $options = []) {}
+
+    public function run(string $prompt): bool
     {
-        $this->options = $container->get('agents');
+        $process = new Process(...call_user_func($this->options['endpoint'], $prompt, ...$this->commands)); $process->run();
+
+        $this->output = trim($process->getOutput()); $this->error = trim($process->getErrorOutput());
+
+        return $process->isSuccessful();
     }
 
     public function output(): string
