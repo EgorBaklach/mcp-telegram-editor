@@ -2,8 +2,16 @@
 
 use Framework\Contracts\Console\CommandInterface;
 use League\Container\DefinitionContainerInterface;
-use Magistrale\Contracts\{ConsoleLoggerInterface, MacroableInterface, OperableInterface, RedisInterface};
-use Magistrale\Traits\{MacroableTrait, OperableTrait};
+use Magistrale\Contracts\{
+    CacheInterface,
+    ConsoleLoggerInterface,
+    MacroableInterface,
+    OperableInterface
+};
+use Magistrale\Traits\{
+    MacroableTrait, 
+    OperableTrait
+};
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -16,7 +24,7 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
 
     public ConsoleLoggerInterface $logger;
 
-    public RedisInterface $redis;
+    public CacheInterface $cache;
 
     public InputInterface $input;
 
@@ -37,7 +45,7 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
 
         $this->logger = $this->container->get(ConsoleLoggerInterface::class);
 
-        $this->redis = $this->container->get(RedisInterface::class);
+        $this->cache = $this->container->get(CacheInterface::class);
 
         foreach($this->configs as $name => $config) $this->addOption($name, ...$config['option']);
     }
@@ -50,7 +58,7 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
         {
             if(!$this->hasOption($option)) continue;
 
-            if($this->redis->locked($config['lock']))
+            if($this->cache->locked($config['lock']))
             {
                 $this->logger->comment('Опция '.$option.' уже обрабатывается (lock: '.$config['lock'].'). Пропуск.'); return Command::SUCCESS;
             }
@@ -61,7 +69,7 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
             }
             finally
             {
-                $this->redis->unlock($config['lock']);
+                $this->cache->delete($config['lock']);
             }
         }
 

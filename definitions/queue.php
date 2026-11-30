@@ -1,7 +1,6 @@
 <?php
 
 return [
-    'ttl' => (int) (getenv('REDIS_LOCK_TTL') ?: 1260),
     'keys' => [
         'pending' => 'queue:pending',
         'active' => 'queue:active',

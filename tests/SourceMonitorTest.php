@@ -3,11 +3,13 @@
 use App\Dispatchers\Source\ReportDispatcher;
 use App\Models\{FLOrder, HHVacancy, OpenRouterModel};
 use Cli\Commands\{SourceMonitorCommand, SourceReportCommand};
+use DateInterval;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use League\Plates\Engine as Template;
 use Magistrale\Agents\{AgyAgent, HermesAgent};
-use Magistrale\Contracts\RedisInterface;
+use Magistrale\Contracts\CacheInterface;
 use PHPUnit\Framework\Attributes\TestDox;
+use Psr\SimpleCache\CacheInterface as PsrCacheInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\{BufferedOutput, NullOutput};
@@ -16,7 +18,7 @@ use Symfony\Component\Process\Process;
 
 class SourceMonitorTest extends TestCase
 {
-    private RedisInterface $redis;
+    private CacheInterface $cache;
 
     private Filesystem $fs;
 
@@ -26,13 +28,9 @@ class SourceMonitorTest extends TestCase
     {
         $this->bootContainer();
 
-        $this->redis = $this->container->get(RedisInterface::class);
+        $this->cache = $this->container->get(CacheInterface::class);
         $this->fs = $this->container->get(Filesystem::class);
-        $this->redis->unlock('lock:source:openrouter');
-        $this->redis->unlock('lock:source:fl');
-        $this->redis->unlock('lock:source:hh');
-        $this->redis->unlock('lock:source:report');
-        $this->redis->unlock('lock:source:test');
+        $this->cache->deleteMultiple(['lock:source:openrouter', 'lock:source:fl', 'lock:source:hh', 'lock:source:report', 'lock:source:test', 'cache:test:a', 'cache:test:b']);
 
         $this->command = $this->container->get(SourceMonitorCommand::class);
         $this->command->setContainer($this->container);
@@ -42,23 +40,35 @@ class SourceMonitorTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->redis->unlock('lock:source:openrouter');
-        $this->redis->unlock('lock:source:fl');
-        $this->redis->unlock('lock:source:hh');
-        $this->redis->unlock('lock:source:report');
-        $this->redis->unlock('lock:source:test');
+        $this->cache->deleteMultiple(['lock:source:openrouter', 'lock:source:fl', 'lock:source:hh', 'lock:source:report', 'lock:source:test', 'cache:test:a', 'cache:test:b']);
         parent::tearDown();
     }
 
-    #[TestDox('Redis и RedisMixin: кодируют RESP-фреймы, атомарно захватывают лок (SET NX EX), отклоняют дубли и освобождают лок (DEL)')]
+    #[TestDox('CacheInterface (PSR-16) и RedisMixin: кодируют RESP-фреймы, работают с get/set/has/delete/Multiple/TTL и атомарными локами (SET NX EX)')]
     public function testRedisRespEncodingAndAtomicLockLifecycle(): void
     {
-        $this->assertSame("*2\r\n$3\r\nDEL\r\n$4\r\ntest\r\n", $this->redis->encode(['DEL', 'test']));
+        $this->assertInstanceOf(PsrCacheInterface::class, $this->cache);
+        $this->assertSame("*2\r\n$3\r\nDEL\r\n$4\r\ntest\r\n", $this->cache->encode(['DEL', 'test']));
 
-        $this->assertFalse($this->redis->locked('lock:source:test', 30));
-        $this->assertTrue($this->redis->locked('lock:source:test', 30));
-        $this->assertTrue($this->redis->unlock('lock:source:test'));
-        $this->assertFalse($this->redis->unlock('lock:source:test'));
+        $this->assertSame($this->container->get('redis'), $this->cache->config);
+
+        $this->assertSame('fallback', $this->cache->get('cache:test:a', 'fallback'));
+        $this->assertFalse($this->cache->has('cache:test:a'));
+        $this->assertTrue($this->cache->set('cache:test:a', 'val-a', new DateInterval('PT30S')));
+        $this->assertTrue($this->cache->has('cache:test:a'));
+        $this->assertSame('val-a', $this->cache->get('cache:test:a'));
+        $this->assertTrue($this->cache->set('cache:test:a', 'expired', 0));
+        $this->assertFalse($this->cache->has('cache:test:a'));
+
+        $this->assertTrue($this->cache->setMultiple(['cache:test:a' => 'one', 'cache:test:b' => 'two'], 30));
+        $this->assertSame(['cache:test:a' => 'one', 'cache:test:b' => 'two', 'cache:test:missing' => 'def'], $this->cache->getMultiple(['cache:test:a', 'cache:test:b', 'cache:test:missing'], 'def'));
+        $this->assertTrue($this->cache->deleteMultiple(['cache:test:a', 'cache:test:b']));
+        $this->assertFalse($this->cache->has('cache:test:a'));
+
+        $this->assertFalse($this->cache->locked('lock:source:test', 30));
+        $this->assertTrue($this->cache->locked('lock:source:test', 30));
+        $this->assertTrue($this->cache->delete('lock:source:test'));
+        $this->assertFalse($this->cache->delete('lock:source:test'));
     }
 
     #[TestDox('SourceMonitorCommand и AgyAgent: создают изолированный HOME, выполняют процесс и удаляют HOME + лок в finally')]
@@ -84,7 +94,7 @@ class SourceMonitorTest extends TestCase
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertDirectoryDoesNotExist($expectedHome);
-        $this->assertFalse($this->redis->locked('lock:source:openrouter', 10));
+        $this->assertFalse($this->cache->locked('lock:source:openrouter', 10));
     }
 
     #[TestDox('SourceMonitorCommand: возвращает false при сбое процесса агента, но гарантированно удаляет HOME и снимает лок в finally')]
@@ -105,13 +115,13 @@ class SourceMonitorTest extends TestCase
 
         $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertDirectoryDoesNotExist($expectedHome);
-        $this->assertFalse($this->redis->locked('lock:source:openrouter', 10));
+        $this->assertFalse($this->cache->locked('lock:source:openrouter', 10));
     }
 
     #[TestDox('SourceMonitorCommand: пропускает выполнение при удерживаемом Redis-локе и не снимает чужую блокировку')]
     public function testCommandSkipsWhenAlreadyLocked(): void
     {
-        $this->assertFalse($this->redis->locked('lock:source:openrouter', 60));
+        $this->assertFalse($this->cache->locked('lock:source:openrouter', 60));
         $agents = $this->container->get('agents');
 
         $called = false;
@@ -132,7 +142,7 @@ class SourceMonitorTest extends TestCase
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--openrouter' => true]), new NullOutput()));
         $this->assertFalse($called);
-        $this->assertTrue($this->redis->locked('lock:source:openrouter', 60));
+        $this->assertTrue($this->cache->locked('lock:source:openrouter', 60));
     }
 
     #[TestDox('AgentProvider и SourceMonitorCommand: прокидывают модель в Process без 60s-лимита и поддерживают драйверы источников')]

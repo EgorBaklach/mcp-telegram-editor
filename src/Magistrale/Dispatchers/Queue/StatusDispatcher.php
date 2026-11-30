@@ -6,7 +6,7 @@ class StatusDispatcher extends AbstractDispatcher
     {
         $this->logger->info('Статус очереди: '.($this->state() ? 'Активна' : 'На паузе'));
 
-        $this->logger->comment('Выполняется сейчас: '.($this->redis->command(['GET', $this->config['keys']['active']]) ?: 'нет'));
+        $this->logger->comment('Выполняется сейчас: '.$this->cache->get($this->config['keys']['active'], 'нет'));
 
         if(!$pending = $this->pending()) return $this->logger->info('Очередь ожидания пуста.');
 

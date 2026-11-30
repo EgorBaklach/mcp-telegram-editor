@@ -19,7 +19,7 @@ class QueueMixin implements MixinInterface
     {
         return function(): array
         {
-            /** @var AbstractDispatcher $this */ return $this->redis->command(['LRANGE', $this->config['keys']['pending'], '0', '-1']) ?: [];
+            /** @var AbstractDispatcher $this */ return $this->cache->command('LRANGE', $this->config['keys']['pending'], '0', '-1') ?: [];
         };
     }
 
@@ -31,7 +31,7 @@ class QueueMixin implements MixinInterface
 
             $pending = array_flip($this->pending()); if(isset($pending[$job])) return false;
 
-            return (int) $this->redis->command(['RPUSH', $this->config['keys']['pending'], $job]) > 0;
+            return (int) $this->cache->command('RPUSH', $this->config['keys']['pending'], $job) > 0;
         };
     }
 
@@ -39,7 +39,7 @@ class QueueMixin implements MixinInterface
     {
         return function(): bool
         {
-            /** @var AbstractDispatcher $this */ return $this->redis->command(['GET', $this->config['keys']['paused']]) !== '1';
+            /** @var AbstractDispatcher $this */ return $this->cache->get($this->config['keys']['paused']) !== '1';
         };
     }
 }

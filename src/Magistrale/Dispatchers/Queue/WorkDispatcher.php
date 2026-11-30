@@ -12,10 +12,10 @@ class WorkDispatcher extends AbstractDispatcher
 
         foreach($this->config['schedules'] as $job => $expression) $this->cron($expression)?->push($job);
 
-        while($job = $this->redis->command(['LPOP', $this->config['keys']['pending']]))
+        while($job = $this->cache->command('LPOP', $this->config['keys']['pending']))
         {
-            $this->redis->command(['SET', $payload['lock'], '1', 'EX', $this->config['ttl']]);
-            $this->redis->command(['SET', $this->config['keys']['active'], $job, 'EX', $this->config['ttl']]);
+            $this->cache->set($payload['lock'], '1', $this->cache->config['ttl']);
+            $this->cache->set($this->config['keys']['active'], $job, $this->cache->config['ttl']);
 
             try
             {
@@ -29,7 +29,7 @@ class WorkDispatcher extends AbstractDispatcher
             }
             finally
             {
-                $this->redis->unlock($this->config['keys']['active']);
+                $this->cache->delete($this->config['keys']['active']);
             }
 
             if(!$this->state()) break;

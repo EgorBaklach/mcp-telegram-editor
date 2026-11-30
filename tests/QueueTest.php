@@ -2,7 +2,7 @@
 
 use Cli\Commands\QueueManagerCommand;
 use Magistrale\Agents\AgyAgent;
-use Magistrale\Contracts\RedisInterface;
+use Magistrale\Contracts\CacheInterface;
 use Magistrale\Dispatchers\Queue\WorkDispatcher;
 use PHPUnit\Framework\Attributes\TestDox;
 use Symfony\Component\Console\Command\Command;
@@ -14,7 +14,7 @@ use UnexpectedValueException;
 
 class QueueTest extends TestCase
 {
-    private RedisInterface $redis;
+    private CacheInterface $cache;
 
     private Filesystem $fs;
 
@@ -26,7 +26,7 @@ class QueueTest extends TestCase
     {
         $this->bootContainer();
 
-        $this->redis = $this->container->get(RedisInterface::class);
+        $this->cache = $this->container->get(CacheInterface::class);
         $this->fs = $this->container->get(Filesystem::class);
         $this->cleanupRedis();
 
@@ -45,10 +45,7 @@ class QueueTest extends TestCase
 
     private function cleanupRedis(): void
     {
-        foreach(['queue:pending', 'queue:active', 'queue:paused', 'lock:queue:work', 'lock:queue:status', 'lock:queue:switch', 'lock:queue:remove', 'lock:queue:clear', 'lock:source:openrouter', 'lock:source:fl', 'lock:source:hh', 'lock:source:report'] as $key)
-        {
-            $this->redis->unlock($key);
-        }
+        $this->cache->deleteMultiple(['queue:pending', 'queue:active', 'queue:paused', 'lock:queue:work', 'lock:queue:status', 'lock:queue:switch', 'lock:queue:remove', 'lock:queue:clear', 'lock:source:openrouter', 'lock:source:fl', 'lock:source:hh', 'lock:source:report']);
     }
 
     #[TestDox('QueueMixin::cron: корректно вычисляет совпадения 5-польных масок (*, */N, списки A,B,C и диапазоны A-B)')]
@@ -125,9 +122,9 @@ class QueueTest extends TestCase
 
             protected function process(string $prompt): Process
             {
-                $this->executed[] = $this->dispatcher->redis->command(['GET', $this->dispatcher->config['keys']['active']]);
+                $this->executed[] = $this->dispatcher->cache->get($this->dispatcher->config['keys']['active']);
 
-                if(count($this->executed) === 1) $this->dispatcher->redis->command(['SET', $this->dispatcher->config['keys']['paused'], '1']);
+                if(count($this->executed) === 1) $this->dispatcher->cache->set($this->dispatcher->config['keys']['paused'], '1');
 
                 return new Process(['php', '-r', 'echo "Done";']);
             }
@@ -145,14 +142,14 @@ class QueueTest extends TestCase
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
 
         $this->assertSame(['source:monitor --openrouter'], $executed);
-        $this->assertNull($this->redis->command(['GET', $this->dispatcher->config['keys']['active']]));
+        $this->assertNull($this->cache->get($this->dispatcher->config['keys']['active']));
         $this->assertSame(['source:monitor --invalid', 'source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
         $this->assertStringContainsString('Очередь поставлена на паузу', $output->fetch());
         $this->assertSame(['source:monitor --invalid', 'source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
-        $this->redis->unlock($this->dispatcher->config['keys']['paused']);
+        $this->cache->delete($this->dispatcher->config['keys']['paused']);
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--work' => true]), $output));
         $this->assertStringContainsString('Ошибка выполнения задачи source:monitor --invalid', $output->fetch());
         $this->assertSame(['source:monitor --openrouter', 'source:monitor --fl', 'source:monitor --hh'], $executed);

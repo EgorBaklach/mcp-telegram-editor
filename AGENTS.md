@@ -83,7 +83,7 @@ docker exec mcp-telegram-editor php bin/console.php source:monitor --hh
 docker exec mcp-telegram-editor php bin/console.php source:report --daily
 ```
 * **Команды мониторинга и отчётности**: `Cli\Commands\SourceMonitorCommand` и `Cli\Commands\SourceReportCommand` (`App\Dispatchers\Source\ReportDispatcher` + `storage/app/templates/report.plate.php`) переопределяют метод `handle()` базового `AbstractCommand` и взаимодействуют с Telegram через `TelegramObserver` (`ObservableInterface`). Привязка драйвера и LLM-модели задаётся кортежем `'agent' => [AgyAgent::class, $model]` на уровне каждого источника в `definitions/commands.php`.
-* **Защита от гонок (Redis Lock)**: Перед выполнением любой опции в `AbstractCommand::execute()` захватывается атомарный распределённый лок из `definitions/commands.php` через `RedisInterface` (`Magistrale\Providers\RedisProvider` + `RedisMixin::encode()`, `SET key 1 NX EX ttl` по прямому TCP RESP-протоколу с поддержкой рекурсивного чтения массивов `*`) и гарантированно освобождается в блоке `finally`.
+* **Защита от гонок (Redis Lock / PSR-16 Cache)**: Перед выполнением любой опции в `AbstractCommand::execute()` захватывается атомарный распределённый лок из `definitions/commands.php` через `CacheInterface` (`extends Psr\SimpleCache\CacheInterface`, регистрируется в `Magistrale\Providers\RedisProvider` + `RedisMixin::encode()`, `SET key 1 NX EX ttl` по прямому TCP RESP-протоколу с поддержкой рекурсивного чтения массивов `*` и единым `'ttl'` из `definitions/redis.php`) и гарантированно освобождается через `delete()` в блоке `finally`.
 * **Драйверы AI-агентов (`Magistrale\Agents` + `AgentProvider`)**: Реализуют `AgentInterface`, регистрируются в DI-контейнере через `Magistrale\Providers\AgentProvider` и настраиваются по FQCN в `definitions/agents.php`:
   * `AgyAgent` — создаёт изолированный эфемерный каталог `HOME` в `/tmp/agy-home-{source}`, прокидывает симлинки конфигурации и запускает процесс `agy` с моделью источника (`--print-timeout 1200s`, без 60-секундного дефолта Symfony Process), удаляя временный `HOME` по завершении.
   * `HermesAgent` — заготовка драйвера под протокол ACP (Agent Communication Protocol).
@@ -96,14 +96,14 @@ docker exec mcp-telegram-editor php bin/console.php queue:manager --switch
 docker exec mcp-telegram-editor php bin/console.php queue:manager --remove="source:monitor --fl"
 docker exec mcp-telegram-editor php bin/console.php queue:manager --clear
 ```
-* **Команда и конфигурация**: `Cli\Commands\QueueManagerCommand` и плоский конфиг `definitions/queue.php` (`ttl`, `keys`, `schedules` с полными CLI-строками задач и поддержкой крон-выражений и макросов `@30minutes` через `adhocore/cron-expr`).
+* **Команда и конфигурация**: `Cli\Commands\QueueManagerCommand` и плоский конфиг `definitions/queue.php` (`keys`, `schedules` с полными CLI-строками задач и поддержкой крон-выражений и макросов `@30minutes` через `adhocore/cron-expr`; TTL берётся централизованно из `$cache->config['ttl']` / `definitions/redis.php`).
 * **Миксин и диспетчеры (`src/Magistrale/Dispatchers/Queue/`)**: `QueueMixin` предоставляет переиспользуемые методы `cron()`, `pending()`, `push()` (с O(1) дедупликацией через `array_flip()`) и `state()`, а предметные диспетчеры (`WorkDispatcher`, `StatusDispatcher`, `SwitchDispatcher`, `RemoveDispatcher`, `ClearDispatcher`) управляют FIFO-очередью Redis, продлением лока воркера и последовательным запуском задач через `StringInput` без наложения процессов `agy` в памяти.
 
 ---
 
 ## 🧪 Тестирование и Среда разработки (LSP/IDE)
 
-* Запуск всех тестов (`32 tests, 245 assertions`):
+* Запуск всех тестов (`32 tests, 258 assertions`):
   ```bash
   docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
   ```

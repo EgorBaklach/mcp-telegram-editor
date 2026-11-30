@@ -6,12 +6,12 @@ class SwitchDispatcher extends AbstractDispatcher
     {
         if($this->state())
         {
-            $this->redis->command(['SET', $this->config['keys']['paused'], '1']);
+            $this->cache->set($this->config['keys']['paused'], '1');
             $this->logger->info('Очередь поставлена на паузу.');
         }
         else
         {
-            $this->redis->unlock($this->config['keys']['paused']);
+            $this->cache->delete($this->config['keys']['paused']);
             $this->logger->info('Работа очереди возобновлена.');
         }
 

@@ -1,7 +1,9 @@
 <?php namespace Magistrale\Providers;
 
+use DateInterval;
+use DateTimeImmutable;
 use Framework\Providers\AbstractProvider;
-use Magistrale\Contracts\RedisInterface;
+use Magistrale\Contracts\CacheInterface;
 use Magistrale\Mixins\RedisMixin;
 use Magistrale\Traits\MacroableTrait;
 use RuntimeException;
@@ -10,30 +12,41 @@ use Throwable;
 final class RedisProvider extends AbstractProvider
 {
     protected array $provides = [
-        RedisInterface::class,
+        CacheInterface::class,
     ];
 
     public function register(): void
     {
-        $this->container()->add(RedisInterface::class)->addArguments(['redis', RedisMixin::class])->setConcrete(fn(...$values) => new class(...$values) implements RedisInterface
+        $this->container()->addShared(CacheInterface::class)->addArguments(['redis', RedisMixin::class])->setConcrete(fn(...$values) => new class(...$values) implements CacheInterface
         {
             use MacroableTrait;
 
-            public function __construct(private readonly array $configs, object $mixin)
+            public function __construct(public readonly array $config, object $mixin)
             {
                 self::mixin($mixin);
             }
 
-            public function locked(string $key, ?int $ttl = null): bool
+            public function get(string $key, mixed $default = null): mixed
             {
-                return $this->command(['SET', $key, '1', 'NX', 'EX', (string) ($ttl ?? $this->configs['lock_ttl'])]) !== 'OK';
+                $value = $this->command('GET', $key); return $value ?? $default;
             }
 
-            public function unlock(string $key): bool
+            public function set(string $key, mixed $value, null|int|DateInterval $ttl = null): bool
+            {
+                if($ttl instanceof DateInterval) $ttl = (new DateTimeImmutable())->add($ttl)->getTimestamp() - time();
+
+                if($ttl !== null && $ttl <= 0) return $this->delete($key);
+
+                $extra = $ttl !== null ? ['EX', (string) $ttl] : [];
+
+                return $this->command('SET', $key, (string) $value, ...$extra) === 'OK';
+            }
+
+            public function delete(string $key): bool
             {
                 try
                 {
-                    return (int) $this->command(['DEL', $key]) > 0;
+                    return (int) $this->command('DEL', $key) > 0;
                 }
                 catch(Throwable)
                 {
@@ -41,14 +54,59 @@ final class RedisProvider extends AbstractProvider
                 }
             }
 
-            public function command(array $args): mixed
+            public function clear(): bool
             {
-                if(!$socket = @fsockopen($this->configs['host'], (int) $this->configs['port'], $errno, $errstr, (float) $this->configs['timeout']))
+                return $this->command('FLUSHDB') === 'OK';
+            }
+
+            public function getMultiple(iterable $keys, mixed $default = null): iterable
+            {
+                $keys = is_array($keys) ? array_values($keys) : iterator_to_array($keys, false); if(!$keys) return [];
+
+                return array_combine($keys, array_map(fn(mixed $v): mixed => $v ?? $default, $this->command('MGET', ...$keys)));
+            }
+
+            public function setMultiple(iterable $values, null|int|DateInterval $ttl = null): bool
+            {
+                $ok = true; //
+
+                foreach($values as $key => $value) if(!$this->set((string) $key, $value, $ttl)) $ok = false;
+
+                return $ok;
+            }
+
+            public function deleteMultiple(iterable $keys): bool
+            {
+                if(!$keys = is_array($keys) ? array_values($keys) : iterator_to_array($keys, false)) return true;
+
+                try
+                {
+                    return (int) $this->command('DEL', ...$keys) >= 0;
+                }
+                catch(Throwable)
+                {
+                    return false;
+                }
+            }
+
+            public function has(string $key): bool
+            {
+                return (int) $this->command('EXISTS', $key) > 0;
+            }
+
+            public function locked(string $key, ?int $ttl = null): bool
+            {
+                $ttl ??= $this->config['ttl']; return $this->command('SET', $key, '1', 'NX', 'EX', (string) $ttl) !== 'OK';
+            }
+
+            public function command(mixed ...$args): mixed
+            {
+                if(!$socket = @fsockopen($this->config['host'], (int) $this->config['port'], $errno, $errstr, (float) $this->config['timeout']))
                 {
                     throw new RuntimeException('Redis connection failed: '.$errstr.' ('.$errno.')');
                 }
 
-                stream_set_timeout($socket, (int) $this->configs['timeout']);
+                stream_set_timeout($socket, (int) $this->config['timeout']);
 
                 try
                 {
