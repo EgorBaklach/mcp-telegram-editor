@@ -7,7 +7,7 @@ use DateInterval;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use League\Plates\Engine as Template;
 use Magistrale\Agents\{AgyAgent, HermesAgent};
-use Magistrale\Contracts\CacheInterface;
+use Magistrale\Contracts\{CacheInterface, OperableInterface};
 use PHPUnit\Framework\Attributes\TestDox;
 use Psr\SimpleCache\CacheInterface as PsrCacheInterface;
 use Symfony\Component\Console\Command\Command;
@@ -44,11 +44,15 @@ class SourceMonitorTest extends TestCase
         parent::tearDown();
     }
 
-    #[TestDox('CacheInterface (PSR-16) и RedisMixin: кодируют RESP-фреймы, работают с get/set/has/delete/Multiple/TTL и атомарными локами (SET NX EX)')]
+    #[TestDox('CacheInterface (PSR-16), RedisOperator и ArrayHelper: кодируют RESP-фреймы, работают с get/set/has/delete/Multiple/every/TTL и атомарными локами (SET NX EX)')]
     public function testRedisRespEncodingAndAtomicLockLifecycle(): void
     {
         $this->assertInstanceOf(PsrCacheInterface::class, $this->cache);
-        $this->assertSame("*2\r\n$3\r\nDEL\r\n$4\r\ntest\r\n", $this->cache->encode(['DEL', 'test']));
+        $this->assertInstanceOf(OperableInterface::class, $this->cache);
+        /** @var object $cache */ $cache = $this->cache;
+        $this->assertSame("*2\r\n$3\r\nDEL\r\n$4\r\ntest\r\n", $cache->callback->redis('encode', ['DEL', 'test']));
+        $this->assertTrue($cache->callback->array('every', [2, 4, 6], fn(int $v): bool => $v % 2 === 0));
+        $this->assertFalse($cache->callback->array('every', [2, 3, 6], fn(int $v): bool => $v % 2 === 0));
 
         $this->assertSame($this->container->get('redis'), $this->cache->config);
 

@@ -18,6 +18,10 @@ class ArrayHelper implements OperatorInterface
 
                 return $array;
             },
+            'array.every' => function(iterable $array, callable $callback): bool
+            {
+                foreach($array as $key => $value) if(!$callback($value, $key)) return false; return true;
+            },
         ];
     }
 }

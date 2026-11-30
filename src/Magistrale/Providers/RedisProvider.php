@@ -3,9 +3,8 @@
 use DateInterval;
 use DateTimeImmutable;
 use Framework\Providers\AbstractProvider;
-use Magistrale\Contracts\CacheInterface;
-use Magistrale\Mixins\RedisMixin;
-use Magistrale\Traits\MacroableTrait;
+use Magistrale\Contracts\{CacheInterface, OperableInterface};
+use Magistrale\Traits\OperableTrait;
 use RuntimeException;
 use Throwable;
 
@@ -17,14 +16,11 @@ final class RedisProvider extends AbstractProvider
 
     public function register(): void
     {
-        $this->container()->addShared(CacheInterface::class)->addArguments(['redis', RedisMixin::class])->setConcrete(fn(...$values) => new class(...$values) implements CacheInterface
+        $this->container()->addShared(CacheInterface::class)->addArgument('redis')->setConcrete(fn(array $config) => new class($config) implements CacheInterface, OperableInterface
         {
-            use MacroableTrait;
+            use OperableTrait;
 
-            public function __construct(public readonly array $config, object $mixin)
-            {
-                self::mixin($mixin);
-            }
+            public function __construct(public readonly array $config) {}
 
             public function get(string $key, mixed $default = null): mixed
             {
@@ -68,11 +64,7 @@ final class RedisProvider extends AbstractProvider
 
             public function setMultiple(iterable $values, null|int|DateInterval $ttl = null): bool
             {
-                $ok = true; //
-
-                foreach($values as $key => $value) if(!$this->set((string) $key, $value, $ttl)) $ok = false;
-
-                return $ok;
+                return $this->callback->array('every', $values, fn(mixed $v, mixed $k): bool => $this->set((string) $k, $v, $ttl));
             }
 
             public function deleteMultiple(iterable $keys): bool
@@ -110,7 +102,7 @@ final class RedisProvider extends AbstractProvider
 
                 try
                 {
-                    fwrite($socket, $this->encode($args)); return $this->read($socket);
+                    fwrite($socket, $this->callback->redis('encode', $args)); return $this->read($socket);
                 }
                 finally
                 {
