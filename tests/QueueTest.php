@@ -83,10 +83,10 @@ class QueueTest extends TestCase
     {
         $output = new BufferedOutput();
 
-        $this->assertTrue($this->dispatcher->push('fl:agy'));
-        $this->assertFalse($this->dispatcher->push('fl:agy'));
-        $this->assertTrue($this->dispatcher->push('hh:agy'));
-        $this->assertSame(['fl:agy', 'hh:agy'], $this->dispatcher->pending());
+        $this->assertTrue($this->dispatcher->push('source:monitor --fl'));
+        $this->assertFalse($this->dispatcher->push('source:monitor --fl'));
+        $this->assertTrue($this->dispatcher->push('source:monitor --hh'));
+        $this->assertSame(['source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--switch' => true]), $output));
         $this->assertFalse($this->dispatcher->state());
@@ -95,12 +95,12 @@ class QueueTest extends TestCase
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--status' => true]), $output));
         $statusText = $output->fetch();
         $this->assertStringContainsString('На паузе', $statusText);
-        $this->assertStringContainsString('1. fl:agy', $statusText);
-        $this->assertStringContainsString('2. hh:agy', $statusText);
+        $this->assertStringContainsString('1. source:monitor --fl', $statusText);
+        $this->assertStringContainsString('2. source:monitor --hh', $statusText);
 
         $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--remove' => null]), $output));
-        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--remove' => 'fl:agy']), $output));
-        $this->assertSame(['hh:agy'], $this->dispatcher->pending());
+        $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--remove' => 'source:monitor --fl']), $output));
+        $this->assertSame(['source:monitor --hh'], $this->dispatcher->pending());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--switch' => true]), $output));
         $this->assertTrue($this->dispatcher->state());
@@ -123,7 +123,7 @@ class QueueTest extends TestCase
                 parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt, array $command = []): Process
+            protected function process(string $prompt): Process
             {
                 $this->executed[] = $this->dispatcher->redis->command(['GET', $this->dispatcher->config['keys']['active']]);
 

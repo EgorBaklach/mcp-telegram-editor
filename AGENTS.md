@@ -77,16 +77,15 @@ docker exec mcp-telegram-editor php bin/console.php db:migrate --new=TableName
 
 ### 2. Мониторинг внешних источников и сводный отчёт (`source:monitor`, `source:report`)
 ```bash
-docker exec mcp-telegram-editor php bin/console.php source:monitor --openrouter=agy
-docker exec mcp-telegram-editor php bin/console.php source:monitor --fl=agy
-docker exec mcp-telegram-editor php bin/console.php source:monitor --hh=agy
-docker exec mcp-telegram-editor php bin/console.php source:monitor --openrouter=hermes
+docker exec mcp-telegram-editor php bin/console.php source:monitor --openrouter
+docker exec mcp-telegram-editor php bin/console.php source:monitor --fl
+docker exec mcp-telegram-editor php bin/console.php source:monitor --hh
 docker exec mcp-telegram-editor php bin/console.php source:report --daily
 ```
-* **Команды мониторинга и отчётности**: `Cli\Commands\SourceMonitorCommand` и `Cli\Commands\SourceReportCommand` (`App\Dispatchers\Source\ReportDispatcher` + `storage/app/templates/report.plate.php`) переопределяют метод `handle()` базового `AbstractCommand` и взаимодействуют с Telegram через `TelegramObserver` (`ObservableInterface`).
+* **Команды мониторинга и отчётности**: `Cli\Commands\SourceMonitorCommand` и `Cli\Commands\SourceReportCommand` (`App\Dispatchers\Source\ReportDispatcher` + `storage/app/templates/report.plate.php`) переопределяют метод `handle()` базового `AbstractCommand` и взаимодействуют с Telegram через `TelegramObserver` (`ObservableInterface`). Привязка драйвера и LLM-модели задаётся кортежем `'agent' => [AgyAgent::class, $model]` на уровне каждого источника в `definitions/commands.php`.
 * **Защита от гонок (Redis Lock)**: Перед выполнением любой опции в `AbstractCommand::execute()` захватывается атомарный распределённый лок из `definitions/commands.php` через `RedisInterface` (`Magistrale\Providers\RedisProvider` + `RedisMixin::encode()`, `SET key 1 NX EX ttl` по прямому TCP RESP-протоколу с поддержкой рекурсивного чтения массивов `*`) и гарантированно освобождается в блоке `finally`.
-* **Драйверы AI-агентов (`Magistrale\Agents`)**: Реализуют `AgentInterface` и настраиваются в `definitions/agents.php`:
-  * `AgyAgent` — создаёт изолированный эфемерный каталог `HOME` в `/tmp/agy-home-{source}`, прокидывает симлинки конфигурации и запускает процесс `agy`, удаляя временный `HOME` по завершении.
+* **Драйверы AI-агентов (`Magistrale\Agents` + `AgentProvider`)**: Реализуют `AgentInterface`, регистрируются в DI-контейнере через `Magistrale\Providers\AgentProvider` и настраиваются по FQCN в `definitions/agents.php`:
+  * `AgyAgent` — создаёт изолированный эфемерный каталог `HOME` в `/tmp/agy-home-{source}`, прокидывает симлинки конфигурации и запускает процесс `agy` с моделью источника (`--print-timeout 1200s`, без 60-секундного дефолта Symfony Process), удаляя временный `HOME` по завершении.
   * `HermesAgent` — заготовка драйвера под протокол ACP (Agent Communication Protocol).
 
 ### 3. Менеджер очереди и планировщик расписаний (`queue:manager`)
@@ -94,17 +93,17 @@ docker exec mcp-telegram-editor php bin/console.php source:report --daily
 docker exec mcp-telegram-editor php bin/console.php queue:manager --work
 docker exec mcp-telegram-editor php bin/console.php queue:manager --status
 docker exec mcp-telegram-editor php bin/console.php queue:manager --switch
-docker exec mcp-telegram-editor php bin/console.php queue:manager --remove="source:monitor --fl=agy"
+docker exec mcp-telegram-editor php bin/console.php queue:manager --remove="source:monitor --fl"
 docker exec mcp-telegram-editor php bin/console.php queue:manager --clear
 ```
-* **Команда и конфигурация**: `Cli\Commands\QueueManagerCommand` и плоский конфиг `definitions/queue.php` (`ttl`, `keys`, `schedules` с полными CLI-строками задач и поддержкой крон-выражений и макросов `@15minutes` через `adhocore/cron-expr`).
+* **Команда и конфигурация**: `Cli\Commands\QueueManagerCommand` и плоский конфиг `definitions/queue.php` (`ttl`, `keys`, `schedules` с полными CLI-строками задач и поддержкой крон-выражений и макросов `@30minutes` через `adhocore/cron-expr`).
 * **Миксин и диспетчеры (`src/Magistrale/Dispatchers/Queue/`)**: `QueueMixin` предоставляет переиспользуемые методы `cron()`, `pending()`, `push()` (с O(1) дедупликацией через `array_flip()`) и `state()`, а предметные диспетчеры (`WorkDispatcher`, `StatusDispatcher`, `SwitchDispatcher`, `RemoveDispatcher`, `ClearDispatcher`) управляют FIFO-очередью Redis, продлением лока воркера и последовательным запуском задач через `StringInput` без наложения процессов `agy` в памяти.
 
 ---
 
 ## 🧪 Тестирование и Среда разработки (LSP/IDE)
 
-* Запуск всех тестов (`32 tests, 243 assertions`):
+* Запуск всех тестов (`32 tests, 245 assertions`):
   ```bash
   docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
   ```
@@ -119,9 +118,9 @@ docker exec mcp-telegram-editor php bin/console.php queue:manager --clear
 
 * **Архитектура слоёв (`Framework` / `Magistrale` / `App`)**: Завершено строгое разделение инфраструктурного ядра `Magistrale` (0 зависимостей от `App`) и прикладного слоя `App`, стандартизировано именование `[Назначение][Слой]`, унифицированы инфлекторы (`AbstractInflector` с поддержкой массивов хелперов), миксины (`MixinInterface` + `MacroableInterface`), колбэки, операторы и хелперы (`OperableInterface` + `CallbackInterface` + `OperatorInterface` + `ArrayHelper` через `CallbackInflector`), шаблонизатор `league/plates` (`TemplateProvider` + `definitions/template.php` с автоэкранированием строковых данных через `$template->e()` и шаблонами `storage/app/templates/*.plate.php`), наблюдатели (`ObserverInterface` с вариативным `update(mixed ...$payload)` + `ObservableInterface` + `ObserverInflector` + `AbstractObserver` / `TelegramObserver`), ленивая регистрация CLI-команд (`SymfonyConsole::inset()` + `AbstractCommand` с единой системой Redis-локов) и пакетная вставка БД (`QueryMixin::ingest()` / `EloquentMixin::ingest()` через `INSERT ... ON CONFLICT DO NOTHING RETURNING`).
 * **Telegram Bot API 10.3 & Personal Notifications**: Поддержана отправка и редактирование постов через `sendRichMessage` и `editMessageText` (`rich_message`), а также личные уведомления админу (`TELEGRAM_ADMIN_ID`) об ошибках пайплайнов и аналитических инсайтах через `TelegramObserver` и MCP-инструмент `notify` (`NotifyTool`).
-* **OpenRouter Tracker & Source Monitor**: Реализован полный цикл мониторинга бесплатных моделей OpenRouter (`check_new_models`, `mark_published`), NAT64 IPv6 failover и оркестрация фонового запуска AI-агентов через `source:monitor --openrouter=agy` с Redis-блокировками.
-* **FL.ru Tracker & Source Monitor**: Полностью реализован пайплайн мониторинга заказов FL.ru (`fl_orders` с `PRIMARY KEY (project_id)`, `FLClient`, `FLOperator`, `FLMixin`, `Source\FLDispatcher`, инструменты `check_new_orders`, `notify_order` и `mark_order`, CLI-вызов `source:monitor --fl=agy`).
-* **HH.ru Tracker & Source Monitor**: Полностью реализован пайплайн мониторинга вакансий HH.ru (`hh_vacancies` с `PRIMARY KEY (vacancy_id)` и `hh_schedule[]`, `HHClient`, `HHOperator`, `HHMixin`, `Source\HHDispatcher`, инструменты `check_new_vacancies`, `notify_vacancy` и `mark_vacancy`, CLI-вызов `source:monitor --hh=agy`).
+* **OpenRouter Tracker & Source Monitor**: Реализован полный цикл мониторинга бесплатных моделей OpenRouter (`check_new_models`, `mark_published`), NAT64 IPv6 failover и оркестрация фонового запуска AI-агентов через `source:monitor --openrouter` с Redis-блокировками и `AgentProvider`.
+* **FL.ru Tracker & Source Monitor**: Полностью реализован пайплайн мониторинга заказов FL.ru (`fl_orders` с `PRIMARY KEY (project_id)`, `FLClient`, `FLOperator`, `FLMixin`, `Source\FLDispatcher`, инструменты `check_new_orders`, `notify_order` и `mark_order`, CLI-вызов `source:monitor --fl`).
+* **HH.ru Tracker & Source Monitor**: Полностью реализован пайплайн мониторинга вакансий HH.ru (`hh_vacancies` с `PRIMARY KEY (vacancy_id)` и `hh_schedule[]`, `HHClient`, `HHOperator`, `HHMixin`, `Source\HHDispatcher`, инструменты `check_new_vacancies`, `notify_vacancy` и `mark_vacancy`, CLI-вызов `source:monitor --hh`).
 * **Redis Queue Manager & Native Cron Scheduler (`queue:manager`)**: Реализована единая FIFO-очередь фоновых задач в Redis со встроенным планировщиком крон-расписаний (`adhocore/cron-expr`), защитой от дублей в очереди, автоматическим продлением TTL лока воркера и командами управления (`--work`, `--status`, `--switch`, `--remove`, `--clear`).
 
 ---

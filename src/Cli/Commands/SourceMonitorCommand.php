@@ -13,7 +13,7 @@ class SourceMonitorCommand extends AbstractCommand implements ObservableInterfac
 
     public function handle(string $source, array $config, mixed $payload = null): bool
     {
-        [$agent, $model] = $config['agent']; $agent = $this->container->get($agent);
+        [$class, $model] = $config['agent']; /** @var AgentInterface $agent */ $agent = $this->container->get($class);
 
         try
         {

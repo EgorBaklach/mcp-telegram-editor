@@ -20,7 +20,5 @@ return [
             '.gemini/antigravity-cli/cache',
         ],
     ],
-    HermesAgent::class => [
-        'endpoint' => fn(string $prompt) => ''
-    ],
+    HermesAgent::class => [],
 ];

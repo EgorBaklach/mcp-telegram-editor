@@ -1,7 +1,5 @@
 <?php namespace Magistrale\Agents;
 
-use Symfony\Component\Process\Process;
-
 class AgyAgent extends AbstractAgent
 {
     private string $home = '';
@@ -15,11 +13,13 @@ class AgyAgent extends AbstractAgent
             $target = '/root/'.$path; if($this->fs->exists($target)) $this->fs->symlink($target, $this->home.'/'.$path);
         }
 
-        $this->commands = [$model, $this->home];
+        $this->args = [$model, $this->home];
     }
 
     public function cleanup(): void
     {
         if($this->home) $this->fs->remove($this->home);
+
+        $this->args = [];
     }
 }

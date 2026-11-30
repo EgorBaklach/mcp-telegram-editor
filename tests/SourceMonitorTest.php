@@ -74,7 +74,7 @@ class SourceMonitorTest extends TestCase
                 parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt, array $command = []): Process
+            protected function process(string $prompt): Process
             {
                 return new Process(['php', '-r', 'if(!is_dir(getenv("HOME")."/.gemini/antigravity-cli")) exit(1); echo "No new models";'], null, ['HOME' => $this->home]);
             }
@@ -95,7 +95,7 @@ class SourceMonitorTest extends TestCase
 
         $failAgent = new class($this->fs, $agents[AgyAgent::class]) extends AgyAgent
         {
-            protected function process(string $prompt, array $command = []): Process
+            protected function process(string $prompt): Process
             {
                 return new Process(['php', '-r', 'fwrite(STDERR, "Fatal agent error"); exit(1);']);
             }
@@ -122,7 +122,7 @@ class SourceMonitorTest extends TestCase
                 parent::__construct($fs, $options);
             }
 
-            protected function process(string $prompt, array $command = []): Process
+            protected function process(string $prompt): Process
             {
                 $this->called = true; return new Process(['php', '-v']);
             }
@@ -135,32 +135,34 @@ class SourceMonitorTest extends TestCase
         $this->assertTrue($this->redis->locked('lock:source:openrouter', 60));
     }
 
-    #[TestDox('AgentProvider и SourceMonitorCommand: прокидывают конфиг command в Process без 60s-лимита и поддерживают драйверы источников')]
+    #[TestDox('AgentProvider и SourceMonitorCommand: прокидывают модель в Process без 60s-лимита и поддерживают драйверы источников')]
     public function testSourceMonitorCommandExitCodesAndAgentProvider(): void
     {
-        $inspector = new class($this->fs, $this->container->get('agents')[AgyAgent::class]) extends AgyAgent
+        $agents = $this->container->get('agents');
+        $commands = $this->container->get('commands');
+
+        $inspector = new class($this->fs, $agents[AgyAgent::class]) extends AgyAgent
         {
-            public function buildProcess(string $prompt, array $command = []): Process
+            public function buildProcess(string $prompt): Process
             {
-                return $this->process($prompt, $command);
+                return $this->process($prompt);
             }
         };
 
-        $commands = $this->container->get('commands');
-        $inspector->prepare('openrouter');
-        $openrouterProcess = $inspector->buildProcess('prompt-or', $commands[SourceMonitorCommand::class]['openrouter']['command']);
+        $inspector->prepare('openrouter', $commands[SourceMonitorCommand::class]['openrouter']['agent'][1]);
+        $openrouterProcess = $inspector->buildProcess('prompt-or');
         $this->assertNull($openrouterProcess->getTimeout());
-        $this->assertStringContainsString('\'--model\' \'gemini-4-carbon-high\' \'-p\' \'prompt-or\'', $openrouterProcess->getCommandLine());
+        $this->assertStringContainsString('\'--print-timeout\' \'1200s\' \'--model\' \'gemini-4-neon-xhigh\' \'-p\' \'prompt-or\'', $openrouterProcess->getCommandLine());
         $inspector->cleanup();
 
-        $inspector->prepare('fl');
-        $flProcess = $inspector->buildProcess('prompt-fl', $commands[SourceMonitorCommand::class]['fl']['command']);
-        $this->assertStringContainsString('\'--model\' \'gemini-3.8-flash-high\' \'-p\' \'prompt-fl\'', $flProcess->getCommandLine());
+        $inspector->prepare('fl', $commands[SourceMonitorCommand::class]['fl']['agent'][1]);
+        $flProcess = $inspector->buildProcess('prompt-fl');
+        $this->assertStringContainsString('\'--print-timeout\' \'1200s\' \'--model\' \'gemini-3.8-flash-high\' \'-p\' \'prompt-fl\'', $flProcess->getCommandLine());
         $inspector->cleanup();
 
-        $agent = new class($this->fs, $this->container->get('agents')[AgyAgent::class]) extends AgyAgent
+        $agent = new class($this->fs, $agents[AgyAgent::class]) extends AgyAgent
         {
-            protected function process(string $prompt, array $command = []): Process
+            protected function process(string $prompt): Process
             {
                 return new Process(['php', '-r', 'echo "OK";']);
             }
