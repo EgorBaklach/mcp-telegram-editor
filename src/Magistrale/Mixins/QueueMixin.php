@@ -1,7 +1,7 @@
 <?php namespace Magistrale\Mixins;
 
-use Ahc\Cron\Expression;
 use Closure;
+use Cron\CronExpression;
 use Magistrale\Contracts\MixinInterface;
 use Magistrale\Dispatchers\Queue\AbstractDispatcher;
 
@@ -11,7 +11,7 @@ class QueueMixin implements MixinInterface
     {
         return function(string $expression, mixed $timestamp = null): ?AbstractDispatcher
         {
-            return Expression::isDue($expression, $timestamp) ? $this : null;
+            /** @var AbstractDispatcher $this */ return new CronExpression($expression)->isDue(is_int($timestamp) ? '@'.$timestamp : ($timestamp ?? 'now')) ? $this : null;
         };
     }
 

@@ -2,7 +2,6 @@
 
 use App\Dispatchers\Source\AbstractDispatcher as SourceDispatcher;
 use Cli\Commands\AbstractCommand;
-use Magistrale\Contracts\CacheInterface;
 use Magistrale\Helpers\ArrayHelper;
 
 return [
@@ -10,9 +9,6 @@ return [
         ArrayHelper::class,
     ],
     SourceDispatcher::class => [
-        ArrayHelper::class,
-    ],
-    CacheInterface::class => [
         ArrayHelper::class,
     ],
 ];

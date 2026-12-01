@@ -64,7 +64,7 @@ final class RedisProvider extends AbstractProvider
 
             public function setMultiple(iterable $values, null|int|DateInterval $ttl = null): bool
             {
-                return $this->callback->array('every', $values, fn(mixed $v, mixed $k): bool => $this->set((string) $k, $v, $ttl));
+                return array_all(is_array($values) ? $values : iterator_to_array($values), fn(mixed $v, mixed $k): bool => $this->set((string) $k, $v, $ttl));
             }
 
             public function deleteMultiple(iterable $keys): bool

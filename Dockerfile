@@ -1,11 +1,13 @@
-FROM php:8.3-cli-alpine
+FROM php:8.6-cli-alpine
 
 # Copy composer from the official image
-COPY --from=composer:2.7 /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2.11 /usr/bin/composer /usr/bin/composer
 
-# Install system dependencies and compile PHP extensions for pdo_pgsql and zip
-RUN apk add --no-cache libzip-dev zip unzip postgresql-dev && \
-    docker-php-ext-install pdo pdo_pgsql zip
+# Install runtime libraries, compile PHP extensions (mbstring, pdo_pgsql, zip), and clean up build dependencies
+RUN apk add --no-cache libpq libzip oniguruma zip unzip && \
+    apk add --no-cache --virtual .build-deps libpq-dev libzip-dev oniguruma-dev && \
+    docker-php-ext-install mbstring pdo_pgsql zip && \
+    apk del .build-deps
 
 # Set memory limits for PHP to preserve host resources
 RUN echo "memory_limit=128M" > /usr/local/etc/php/conf.d/memory-limit.ini

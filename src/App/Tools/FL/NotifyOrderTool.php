@@ -2,7 +2,7 @@
 
 use Magistrale\Contracts\ObservableInterface;
 use Magistrale\Traits\ObservableTrait;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 final class NotifyOrderTool implements ObservableInterface
 {

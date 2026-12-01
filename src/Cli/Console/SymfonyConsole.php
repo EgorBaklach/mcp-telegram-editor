@@ -16,14 +16,14 @@ class SymfonyConsole extends Application implements ConsoleInterface
 
     public function inset(mixed $command): void
     {
-        $command = $this->add($command instanceof Command ? $command : new $command); $this->commands[$command->getName()] = $command::class;
+        $command = $this->addCommand($command instanceof Command ? $command : new $command); $this->commands[$command->getName()] = $command::class;
     }
 
     public function get(string $name): Command
     {
         if($class = $this->commands[$name] ?? null)
         {
-            unset($this->commands[$name]); $command = $this->container->get($class); $command->setContainer($this->container)->construct(); $this->add($command);
+            unset($this->commands[$name]); $command = $this->container->get($class); $command->setContainer($this->container)->construct(); $this->addCommand($command);
         }
 
         return parent::get($name);

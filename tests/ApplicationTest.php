@@ -7,7 +7,7 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use League\Container\DefinitionContainerInterface;
 use League\Container\Exception\ContainerException;
 use League\Plates\Engine as Template;
-use Mcp\Server;
+use Mcp\Server\Server;
 use PHPUnit\Framework\Attributes\TestDox;
 use Psr\Http\Message\{ResponseFactoryInterface, StreamFactoryInterface};
 use Psr\Log\LoggerInterface;

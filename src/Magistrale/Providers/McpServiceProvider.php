@@ -1,15 +1,14 @@
 <?php namespace Magistrale\Providers;
 
 use Framework\Providers\AbstractProvider;
-use Magistrale\Logging\StderrLogger;
-use Mcp\Server;
-use Mcp\Server\Builder;
-use Mcp\Server\Session\FileSessionStore;
-use Psr\Log\LoggerInterface;
-use Psr\Http\Message\StreamFactoryInterface;
 use Laminas\Diactoros\StreamFactory;
 use League\Container\DefinitionContainerInterface;
 use League\Container\ServiceProvider\BootableServiceProviderInterface;
+use Magistrale\Logging\StderrLogger;
+use Mcp\Server\{Builder, Server};
+use Mcp\Server\Session\FileSessionStore;
+use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Log\LoggerInterface;
 
 final class McpServiceProvider extends AbstractProvider implements BootableServiceProviderInterface
 {

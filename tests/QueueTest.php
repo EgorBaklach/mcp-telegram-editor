@@ -1,6 +1,7 @@
 <?php namespace Tests;
 
 use Cli\Commands\QueueManagerCommand;
+use InvalidArgumentException;
 use Magistrale\Agents\AgyAgent;
 use Magistrale\Contracts\CacheInterface;
 use Magistrale\Dispatchers\Queue\WorkDispatcher;
@@ -10,7 +11,6 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\{BufferedOutput, NullOutput};
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
-use UnexpectedValueException;
 
 class QueueTest extends TestCase
 {
@@ -63,15 +63,19 @@ class QueueTest extends TestCase
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('10,30,50 * * * *', $ts0610));
         $this->assertNull($this->dispatcher->cron('10,30,50 * * * *', $ts0620));
 
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@15minutes', $ts0600));
-        $this->assertNull($this->dispatcher->cron('@15minutes', $ts0610));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@30minutes', $ts0600));
-        $this->assertNull($this->dispatcher->cron('@30minutes', $ts0620));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('*/15 * * * *', $ts0600));
+        $this->assertNull($this->dispatcher->cron('*/15 * * * *', $ts0610));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('*/30 * * * *', $ts0600));
+        $this->assertNull($this->dispatcher->cron('*/30 * * * *', $ts0620));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@hourly', $ts0600));
+        $this->assertNull($this->dispatcher->cron('@hourly', $ts0610));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@daily', mktime(0, 0, 0, 10, 29, 2026)));
+        $this->assertSame($this->dispatcher, $this->dispatcher->cron('0 0 * * 7', mktime(0, 0, 0, 11, 1, 2026)));
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('20,40 * * * *', $ts0620));
         $this->assertSame($this->dispatcher, $this->dispatcher->cron('0-20 5-7 * * 1-5', $ts0610));
         $this->assertNull($this->dispatcher->cron('25-50 5-7 * * 1-5', $ts0610));
 
-        $this->expectException(UnexpectedValueException::class);
+        $this->expectException(InvalidArgumentException::class);
         $this->dispatcher->cron('invalid cron string', $ts0600);
     }
 

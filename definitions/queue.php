@@ -8,8 +8,8 @@ return [
     ],
     'schedules' => [
         'source:monitor --openrouter' => '0 */6 * * *',
-        'source:monitor --fl' => '@30minutes',
-        'source:monitor --hh' => '@30minutes',
+        'source:monitor --fl' => '*/30 * * * *',
+        'source:monitor --hh' => '*/30 * * * *',
         'source:report --daily' => '0 18 * * *',
     ],
 ];
