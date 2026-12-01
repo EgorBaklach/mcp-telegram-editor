@@ -40,9 +40,9 @@ class AggregateProvider implements AggregateProviderInterface, ServiceProviderAg
 
         foreach($this->getIterator() as $provider)
         {
-            /** @var ProviderInterface $provider */ $id = $provider->getIdentifier(); if(in_array($id, $this->registered, true) || !$provider->provides($service)) continue;
+            /** @var ProviderInterface $provider */ $id = $provider->getIdentifier(); if(isset($this->registered[$id]) || !$provider->provides($service)) continue;
 
-            if($provider instanceof BootableServiceProviderInterface) $provider->boot(); $provider->register(); $this->registered[] = $id;
+            if($provider instanceof BootableServiceProviderInterface) $provider->boot(); $provider->register(); $this->registered[$id] = true;
         }
     }
 

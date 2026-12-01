@@ -5,6 +5,7 @@ use DateTimeImmutable;
 use Framework\Providers\AbstractProvider;
 use Magistrale\Contracts\{CacheInterface, OperableInterface};
 use Magistrale\Traits\OperableTrait;
+use NoDiscard;
 use RuntimeException;
 use Throwable;
 
@@ -86,6 +87,7 @@ final class RedisProvider extends AbstractProvider
                 return (int) $this->command('EXISTS', $key) > 0;
             }
 
+            #[NoDiscard]
             public function locked(string $key, ?int $ttl = null): bool
             {
                 $ttl ??= $this->config['ttl']; return $this->command('SET', $key, '1', 'NX', 'EX', (string) $ttl) !== 'OK';

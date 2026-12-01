@@ -4,7 +4,7 @@ use Magistrale\Contracts\ObserverInterface;
 
 trait ObservableTrait
 {
-    public ?ObserverInterface $observer = null;
+    public protected(set) ?ObserverInterface $observer = null;
 
     public function setObserver(ObserverInterface $observer): void
     {

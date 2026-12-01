@@ -11,7 +11,7 @@ class FLMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?string
         {
-            return preg_match('/<meta\s+name=\x22csrf-token\x22\s+content=\x22([^\x22]+)\x22/i', $response->getBody(), $m) ? $m[1] : null;
+            /** @var FLDispatcher $this */ return $this->dom($response)->querySelector('meta[name=csrf-token]')?->getAttribute('content');
         };
     }
 
@@ -19,23 +19,22 @@ class FLMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?true
         {
-            /** @var FLDispatcher $this */ $blocks = preg_split('/<div[^>]+id=\x22project-item(\d+)\x22[^>]*>/i', $response->getBody(), -1, PREG_SPLIT_DELIM_CAPTURE);
-
-            for($i = 1, $count = count($blocks); $i < $count; $i += 2)
+            /** @var FLDispatcher $this */ foreach($this->dom($response)->querySelectorAll('div[id^=project-item]') as $card)
             {
-                $project_id = (int) $blocks[$i]; $chunk = $blocks[$i + 1];
+                if(!preg_match('/^project-item(\d+)$/', $card->id, $im)) continue; $project_id = (int) $im[1];
 
-                if(!preg_match('/id=\x22prj_name_'.$project_id.'\x22[^>]*href=\x22([^\x22]+)\x22[^>]*>(.*?)<\/a>/is', $chunk, $nm)) continue;
+                if(!$link = $card->querySelector('a#prj_name_'.$project_id)) continue;
 
-                $title = $this->clean($nm[2]);
-                $budget = preg_match('/b-post__price[^>]*>(.*?)<\/div>/is', $chunk, $pm) ? $this->clean($pm[1]) : null;
-                $description = preg_match('/b-post__txt[^>]*>(.*?)<\/div>/is', $chunk, $tm) ? $this->clean($tm[1]) : '';
+                $href = (string) $link->getAttribute('href');
+                $title = $this->clean($link->textContent);
+                $budget = $this->clean($card->querySelector('.b-post__price')?->textContent);
+                $description = $this->clean($card->querySelector('.b-post__txt')?->textContent) ?? '';
 
                 $this->upsert[$project_id] = [
                     'project_id' => $project_id,
                     'hash' => $this->hash($title, $budget, $description),
                     'title' => $title,
-                    'link' => str_starts_with($nm[1], 'http') ? $nm[1] : 'https://www.fl.ru'.$nm[1],
+                    'link' => str_starts_with($href, 'http') ? $href : 'https://www.fl.ru'.$href,
                     'budget' => $budget,
                     'description' => $description,
                     'published' => false,
@@ -90,9 +89,12 @@ class FLMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?string
         {
-            /** @var FLDispatcher $this */ if(!preg_match('/<div[^>]+id=\x22projectp\d+\x22[^>]*>(.*?)<\/div>/is', $response->getBody(), $m)) return null;
+            /** @var FLDispatcher $this */ foreach($this->dom($response)->querySelectorAll('div[id^=projectp]') as $node)
+            {
+                if(preg_match('/^projectp\d+$/', $node->id)) return $this->clean(str_replace('<br>', PHP_EOL, $node->innerHTML), true);
+            }
 
-            return $this->clean(str_replace(['<br>', '<br/>', '<br />'], PHP_EOL, $m[1]), true);
+            return null;
         };
     }
 

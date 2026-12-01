@@ -20,17 +20,17 @@ abstract class AbstractCommand extends Command implements CommandInterface, Macr
 {
     use MacroableTrait, OperableTrait;
 
-    public DefinitionContainerInterface $container;
+    public protected(set) DefinitionContainerInterface $container;
 
-    public ConsoleLoggerInterface $logger;
+    public protected(set) ConsoleLoggerInterface $logger;
 
-    public CacheInterface $cache;
+    public protected(set) CacheInterface $cache;
 
-    public InputInterface $input;
+    public protected(set) InputInterface $input;
 
-    public array $commands = [];
+    public protected(set) array $commands = [];
 
-    public array $configs = [];
+    public protected(set) array $configs = [];
 
     public function setContainer(DefinitionContainerInterface $container): self
     {

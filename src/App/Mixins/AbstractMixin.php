@@ -2,10 +2,20 @@
 
 use App\Dispatchers\Source\AbstractDispatcher;
 use Closure;
+use Dom\HTMLDocument;
 use Magistrale\Contracts\MixinInterface;
+use Psr\Http\Message\ResponseInterface;
 
 abstract class AbstractMixin implements MixinInterface
 {
+    public function dom(): Closure
+    {
+        return function(ResponseInterface $response): HTMLDocument
+        {
+            return HTMLDocument::createFromString((string) $response->getBody(), LIBXML_NOERROR);
+        };
+    }
+
     public function detail(): Closure
     {
         return function(string $description): ?string

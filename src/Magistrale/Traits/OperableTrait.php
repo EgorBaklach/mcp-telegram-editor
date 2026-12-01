@@ -4,7 +4,7 @@ use Magistrale\Contracts\CallbackInterface;
 
 trait OperableTrait
 {
-    public CallbackInterface $callback;
+    public protected(set) CallbackInterface $callback;
 
     public function setCallback(CallbackInterface $callback): void
     {

@@ -11,9 +11,9 @@ class HHMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?array
         {
-            if(!preg_match('/<template[^>]*id=\x22HH-Lux-InitialState\x22[^>]*>([^<]+)<\/template>/i', $response->getBody(), $m)) return null;
+            /** @var HHDispatcher $this */ $raw = $this->dom($response)->getElementById('HH-Lux-InitialState')?->innerHTML;
 
-            return json_decode(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+            return $raw ? $raw |> html_entity_decode(?, ENT_QUOTES | ENT_HTML5, 'UTF-8') |> json_decode(?, true) : null;
         };
     }
 
@@ -129,10 +129,7 @@ class HHMixin extends AbstractMixin
 
             if(!$html = $vacancy['description'] ?? $vacancy['brandedDescription'] ?? null)
             {
-                if(preg_match('/<div[^>]+data-qa=\x22vacancy-description\x22[^>]*>(.*?)<\/div>/is', $response->getBody(), $m))
-                {
-                    $html = $m[1];
-                }
+                $html = $this->dom($response)->querySelector('div[data-qa=vacancy-description]')?->innerHTML;
             }
 
             if(!$html) return null; $skills = isset($vacancy['keySkills'][0]) ? PHP_EOL.'Навыки: '.implode(', ', $vacancy['keySkills']) : '';
