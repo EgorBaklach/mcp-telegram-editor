@@ -52,7 +52,7 @@ class FLMixin extends AbstractMixin
         {
             /** @var FLDispatcher $this */
 
-            $pattern = '/('.implode('|', array_map(fn(string $k): string => preg_quote($k, '/'), $this->client->config['filter']['keywords'])).')/iu';
+            $pattern = '/('.implode('|', array_map(preg_quote(?, '/'), $this->client->config['filter']['keywords'])).')/iu';
 
             $xml = simplexml_load_string($response->getBody(), SimpleXMLElement::class, LIBXML_NOCDATA);
 
@@ -64,7 +64,7 @@ class FLMixin extends AbstractMixin
 
                 if(preg_match('/^(.*?)\s*\(\s*(?:Бюджет:\s*)?([^()]+)\)\s*$/iu', $title, $bm))
                 {
-                    $title = trim($bm[1]); $budget = trim($bm[2]);
+                    $title = mb_trim($bm[1]); $budget = mb_trim($bm[2]);
                 }
 
                 $description = $this->clean($item->description);

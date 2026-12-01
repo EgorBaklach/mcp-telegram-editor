@@ -15,7 +15,7 @@ abstract class AbstractInflector extends BaseInflector
 {
     public function __call(string $definition, array $arguments): object|array|null
     {
-        $object = array_shift($arguments); $container = $this->container(); $items = $container->get($definition);
+        $object = array_first($arguments); $container = $this->container(); $items = $container->get($definition);
 
         if($target = $items[$object::class] ?? $items[get_parent_class($object)] ?? array_find($items, fn(mixed $entry, string $type) => $object instanceof $type))
         {

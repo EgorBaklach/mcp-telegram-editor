@@ -11,7 +11,7 @@ final class McpJsonStrategy extends JsonStrategy
 {
     public function __construct()
     {
-        parent::__construct(new ResponseFactory); $this->addResponseDecorator(static fn (ResponseInterface $response): ResponseInterface => self::injectCors($response));
+        parent::__construct(new ResponseFactory); $this->addResponseDecorator(self::injectCors(...));
     }
 
     protected function buildJsonResponseMiddleware(Exception $exception): MiddlewareInterface

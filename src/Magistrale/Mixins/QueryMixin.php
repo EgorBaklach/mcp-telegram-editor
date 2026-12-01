@@ -11,7 +11,7 @@ class QueryMixin implements MixinInterface
     {
         return function(array $values): array
         {
-            /** @var Builder $this */ return $this->cleanBindings(array_merge(...array_map('array_values', $values)));
+            /** @var Builder $this */ return $this->cleanBindings(array_merge(...array_map(array_values(...), $values)));
         };
     }
 

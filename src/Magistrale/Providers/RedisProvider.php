@@ -29,7 +29,7 @@ final class RedisProvider extends AbstractProvider
 
             public function set(string $key, mixed $value, null|int|DateInterval $ttl = null): bool
             {
-                if($ttl instanceof DateInterval) $ttl = (new DateTimeImmutable())->add($ttl)->getTimestamp() - time();
+                if($ttl instanceof DateInterval) $ttl = new DateTimeImmutable()->add($ttl)->getTimestamp() - time();
 
                 if($ttl !== null && $ttl <= 0) return $this->delete($key);
 

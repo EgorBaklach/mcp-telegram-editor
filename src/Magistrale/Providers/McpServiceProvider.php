@@ -40,7 +40,7 @@ final class McpServiceProvider extends AbstractProvider implements BootableServi
         // 4. MCP Server
         $this->container()->add(Server::class, function (): Server
         {
-            $builder = (new Builder())
+            $builder = new Builder()
                 ->setServerInfo($this->settings['server_name'], $this->settings['server_ver'])
                 ->setLogger($this->container()->get(LoggerInterface::class))
                 ->setSession(new FileSessionStore($this->settings['session_dir']))

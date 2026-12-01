@@ -18,11 +18,7 @@ abstract class AbstractMixin implements MixinInterface
     {
         return function(string $text): bool
         {
-            /** @var AbstractDispatcher $this */ $haystack = mb_strtolower($text);
-
-            foreach($this->client->config['criteria']['stop_words'] as $word) if(str_contains($haystack, $word)) return true;
-
-            return false;
+            /** @var AbstractDispatcher $this */ return array_any($this->client->config['criteria']['stop_words'], str_contains(mb_strtolower($text), ?));
         };
     }
 
@@ -30,7 +26,7 @@ abstract class AbstractMixin implements MixinInterface
     {
         return function(?string ...$parts): string
         {
-            return md5(mb_strtolower(implode('|', array_map(fn(?string $p): string => trim((string) $p), $parts))));
+            return $parts |> array_map(fn(?string $p): string => trim((string) $p), ?) |> implode('|', ?) |> mb_strtolower(...) |> md5(...);
         };
     }
 
@@ -38,9 +34,7 @@ abstract class AbstractMixin implements MixinInterface
     {
         return function(mixed $html = null, bool $multiline = false): ?string
         {
-            if(!$html) return null; $decoded = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-            return trim(preg_replace($multiline ? '/[ \t]+/u' : '/\s+/u', ' ', $decoded));
+            return $html ? $html |> strip_tags(...) |> html_entity_decode(?, ENT_QUOTES | ENT_HTML5, 'UTF-8') |> preg_replace($multiline ? '/[ \t]+/u' : '/\s+/u', ' ', ?) |> mb_trim(...) : null;
         };
     }
 

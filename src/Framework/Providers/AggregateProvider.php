@@ -31,7 +31,7 @@ class AggregateProvider implements AggregateProviderInterface, ServiceProviderAg
 
     public function provides(string $id): bool
     {
-        foreach($this->getIterator() as $provider) /** @var ProviderInterface $provider */ if($provider->provides($id)) return true; return false;
+        return array_any($this->providers, fn(ProviderInterface $provider): bool => $provider->provides($id));
     }
 
     public function register(string $service): void
