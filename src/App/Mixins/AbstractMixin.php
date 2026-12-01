@@ -5,6 +5,7 @@ use Closure;
 use Dom\HTMLDocument;
 use Magistrale\Contracts\MixinInterface;
 use Psr\Http\Message\ResponseInterface;
+use SimpleXMLElement;
 
 abstract class AbstractMixin implements MixinInterface
 {
@@ -13,6 +14,14 @@ abstract class AbstractMixin implements MixinInterface
         return function(ResponseInterface $response): HTMLDocument
         {
             return HTMLDocument::createFromString((string) $response->getBody(), LIBXML_NOERROR);
+        };
+    }
+
+    public function xml(): Closure
+    {
+        return function(ResponseInterface $response): SimpleXMLElement
+        {
+            return simplexml_load_string($response->getBody(), SimpleXMLElement::class, LIBXML_NOCDATA);
         };
     }
 
