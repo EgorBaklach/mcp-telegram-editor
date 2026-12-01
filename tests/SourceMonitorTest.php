@@ -169,7 +169,7 @@ class SourceMonitorTest extends TestCase
 
         $inspector->prepare('fl', $commands[SourceMonitorCommand::class]['fl']['agent'][1]);
         $flProcess = $inspector->buildProcess('prompt-fl');
-        $this->assertStringContainsString('\'--print-timeout\' \'1200s\' \'--model\' \'gemini-3.8-flash-high\' \'-p\' \'prompt-fl\'', $flProcess->getCommandLine());
+        $this->assertStringContainsString('\'--print-timeout\' \'1200s\' \'--model\' \'gemini-4-hydrogen-xhigh\' \'-p\' \'prompt-fl\'', $flProcess->getCommandLine());
         $inspector->cleanup();
 
         $agent = new class($this->fs, $agents[AgyAgent::class]) extends AgyAgent

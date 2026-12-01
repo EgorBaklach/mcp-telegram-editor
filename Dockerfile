@@ -9,8 +9,8 @@ RUN apk add --no-cache libpq libzip oniguruma zip unzip && \
     docker-php-ext-install mbstring pdo_pgsql zip && \
     apk del .build-deps
 
-# Set memory limits for PHP to preserve host resources
-RUN echo "memory_limit=128M" > /usr/local/etc/php/conf.d/memory-limit.ini
+# Set PHP resource limits to preserve host resources while allowing full source syncs
+RUN printf "memory_limit=128M\nmax_execution_time=300\n" > /usr/local/etc/php/conf.d/memory-limit.ini
 
 WORKDIR /app
 

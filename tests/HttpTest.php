@@ -16,7 +16,7 @@ class HttpTest extends TestCase
         $this->bootContainer();
     }
 
-    #[TestDox('RouterInterface и McpController возвращают HTTP 204 на preflight OPTIONS-запрос без дублирования маршрутов')]
+    #[TestDox('RouterInterface и McpController возвращают HTTP 204 на preflight OPTIONS и пропускают DELETE в StreamableHttpTransport без дублирования маршрутов')]
     public function testMcpControllerReturns204OnOptionsRequest(): void
     {
         $router = $this->container->get(RouterInterface::class);
@@ -25,6 +25,10 @@ class HttpTest extends TestCase
         $this->assertSame(204, $response->getStatusCode());
         $this->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
         $this->assertSame('EgorBaklach', $response->getHeaderLine('X-Developer'));
+
+        $delete = $router->dispatch(new ServerRequest([], [], '/', 'DELETE'));
+        $this->assertSame(400, $delete->getStatusCode());
+        $this->assertStringContainsString('Mcp-Session-Id', (string) $delete->getBody());
     }
 
     #[TestDox('McpJsonStrategy и CorsDecoratorMiddleware устанавливают все обязательные CORS-заголовки')]

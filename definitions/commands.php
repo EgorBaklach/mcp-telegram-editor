@@ -63,13 +63,13 @@ return [
         ],
         'fl' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых заказов FL.ru'],
-            'agent' => [AgyAgent::class, 'gemini-3.8-flash-high'],
+            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-xhigh'],
             'model' => FLOrder::class,
             'lock' => 'lock:source:fl',
         ],
         'hh' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых вакансий HH.ru'],
-            'agent' => [AgyAgent::class, 'gemini-3.8-flash-high'],
+            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-xhigh'],
             'model' => HHVacancy::class,
             'lock' => 'lock:source:hh',
         ],

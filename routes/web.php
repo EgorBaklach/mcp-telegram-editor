@@ -11,5 +11,5 @@ use Psr\Container\ContainerInterface;
 $router->middleware($container->get(CredentialsMiddleware::class));
 $router->middleware($container->get(ProfilerMiddleware::class));
 
-$router->map('POST', '/', McpController::class);
+$router->map(['POST', 'DELETE'], '/', McpController::class);
 $router->map('OPTIONS', '/', McpController::class);
