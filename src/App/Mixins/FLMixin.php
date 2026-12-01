@@ -3,7 +3,6 @@
 use App\Dispatchers\Source\FLDispatcher;
 use Closure;
 use Psr\Http\Message\ResponseInterface;
-use SimpleXMLElement;
 
 class FLMixin extends AbstractMixin
 {
@@ -53,9 +52,7 @@ class FLMixin extends AbstractMixin
 
             $pattern = '/('.implode('|', array_map(preg_quote(?, '/'), $this->client->config['filter']['keywords'])).')/iu';
 
-            $xml = simplexml_load_string($response->getBody(), SimpleXMLElement::class, LIBXML_NOCDATA);
-
-            foreach($xml->channel->item as $item)
+            foreach($this->xml($response)->channel->item as $item)
             {
                 $link = trim($item->link); if(!preg_match('/\/projects\/(\d+)\//', $link, $m)) continue; $project_id = (int) $m[1];
 

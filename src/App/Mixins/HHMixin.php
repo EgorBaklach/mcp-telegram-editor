@@ -3,7 +3,6 @@
 use App\Dispatchers\Source\HHDispatcher;
 use Closure;
 use Psr\Http\Message\ResponseInterface;
-use SimpleXMLElement;
 
 class HHMixin extends AbstractMixin
 {
@@ -78,9 +77,7 @@ class HHMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?true
         {
-            /** @var HHDispatcher $this */ $xml = simplexml_load_string($response->getBody(), SimpleXMLElement::class, LIBXML_NOCDATA);
-
-            foreach($xml->channel->item as $item)
+            /** @var HHDispatcher $this */ foreach($this->xml($response)->channel->item as $item)
             {
                 if(!preg_match('/\/vacancy\/(\d+)/', $link = trim($item->link), $m)) continue; $raw = (string) $item->description;
 
