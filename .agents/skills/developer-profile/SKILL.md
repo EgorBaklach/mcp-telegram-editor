@@ -54,7 +54,7 @@ description: >-
 
 ## 3. Технический стек и инженерные компетенции
 
-* **Backend:** PHP (включая PHP 8.3, строгую типизацию, атрибуты, PSR-7 / PSR-11 / PSR-15 / PSR-17), **Laravel**, **Filament**, Symfony (`Process`, `Sessions`), PhpLeague (`HTTPFoundation`, `Containers`, `Routing`), собственный компонентный фреймворк `Microbe`, Node.js, Express.js, Python (`PyTorch`, `VGG-16`, `CUDA`), 1С-Битрикс (`D7`, разработка кастомных модулей и компонентов, маркетплейс-решения), WordPress.
+* **Backend:** PHP (включая PHP 8.3–8.6, строгую типизацию, атрибуты, `Dom\HTMLDocument`, pipe `|>`, PSR-7 / PSR-11 / PSR-15 / PSR-16 / PSR-17), **Laravel**, **Filament**, Symfony (`Console`, `Dotenv`, `Filesystem`, `Process`, `Sessions`), PhpLeague (`HTTPFoundation`, `Containers`, `Routing`, `Plates`), собственный компонентный фреймворк `Microbe`, Node.js, Express.js, Python (`PyTorch`, `VGG-16`, `CUDA`), 1С-Битрикс (`D7`, разработка кастомных модулей и компонентов, маркетплейс-решения), WordPress.
 * **Frontend:** **React**, Next.js, Redux, JavaScript / TypeScript, Server-Side Rendering (SSR), Vite, Axios, WebSockets, jQuery, HTML5, CSS3, Tailwind CSS, Ajax.
 * **Базы данных, хранилища и поиск:** MySQL, MariaDB, **PostgreSQL**, Eloquent ORM, **ClickHouse**, **Manticore Search**, **Redis**, Memcached.
   * *Архитектура и обслуживание БД:* Проектирование схем, оптимизация индексов и сложных `JOIN`-запросов, горизонтальное шардирование через партиционирование (`partitioning`), настройка репликации через создание смежных slave-БД, описанных в master-БД.
@@ -105,8 +105,8 @@ description: >-
 
 * **[EgorBaklach/vertex](https://github.com/EgorBaklach/vertex)** (`PHP / Laravel / Filament`):
   * Система автоматизации производства и электронной коммерции на **Filament**. Включает управление базовой номенклатурой (`BasicProduct`), лекалами (`Pattern`), сканами раскроя (`CutScan`), принтерами (`Printer`), пользователями и ролями, а также интеграцию с API маркетплейсов (ключи доступа, категории и история их обновлений, заказы и статусы WB, логирование API-запросов).
-* **[EgorBaklach/mcp-telegram-editor](https://github.com/EgorBaklach/mcp-telegram-editor)** (`PHP 8.3 / PostgreSQL / Eloquent / Docker / PHPUnit`):
-  * ИИ-ориентированный MCP-сервер для автоматизации управления Telegram-каналами на базе фреймворка `Microbe`. Спроектирован под жёсткий лимит памяти (`128M`), использует `League\Container` (DI auto-wiring), автономный Eloquent с **PostgreSQL**, клиенты Telegram и OpenRouter (`Guzzle`), 100% покрытие бизнес-логики unit-тестами.
+* **[EgorBaklach/mcp-telegram-editor](https://github.com/EgorBaklach/mcp-telegram-editor)** (`PHP 8.6 / Symfony 8.2 / MCP SDK 0.10 / PostgreSQL / Redis / Eloquent / Docker / PHPUnit 13`):
+  * ИИ-ориентированный MCP-сервер для автоматизации управления Telegram-каналами и автономного мониторинга источников (OpenRouter, FL.ru, HH.ru) на базе фреймворка `Microbe`. Спроектирован под жёсткий лимит памяти (`128M`), использует `League\Container` (DI auto-wiring), автономный Eloquent с **PostgreSQL**, PSR-16 кэш и FIFO-очередь задач в **Redis** с cron-планировщиком, HTML5-парсинг на `Dom\HTMLDocument`, шаблонизатор `Plates` и 100% покрытие бизнес-логики тестами (`32 tests, 265 assertions`).
 * **[EgorBaklach/php-mcp-server](https://github.com/EgorBaklach/php-mcp-server)** (`PHP 8.3 / MCP SDK`):
   * HTTP MCP-сервер (`StreamableHttpTransport`, JSON-RPC 2.0 over HTTP) на базе `Microbe` с JSON-first обработкой ошибок и встроенным CORS.
 * **[EgorBaklach/Microbe](https://github.com/EgorBaklach/Microbe)** (`PHP 8.3`):
@@ -115,7 +115,7 @@ description: >-
   * Full-Stack приложение на стыке PHP-бэкенда и Next.js-фронтенда в окружении Docker Compose.
 * **[EgorBaklach/mosaic](https://github.com/EgorBaklach/mosaic)** (`PHP / React / Nginx`):
   * Full-Stack генератор пиксельной фотомозаики (аналог Mozabrick / Qbrix).
-* **Прочие публичные репозитории:** `sts_line_agy` (кастомный statusline для Antigravity CLI), `DNS-Win-Manager` (CLI-переключатель DNS для Windows на JS), `sora` (автогенерация Sora на JS), `Environment` (веб-окружение), `Proxifier` (прокси-клиент на PHP), `Molecule` (легковесная ORM на PHP), `Helpers`, `MultiProcessor`.
+* **Прочие публичные репозитории:** `cron-expression` (форк `dragonmantank/cron-expression` с поддержкой PHP 8.6), `sts_line_agy` (кастомный statusline для Antigravity CLI), `DNS-Win-Manager` (CLI-переключатель DNS для Windows на JS), `sora` (автогенерация Sora на JS), `Environment` (веб-окружение), `Proxifier` (прокси-клиент на PHP), `Molecule` (легковесная ORM на PHP), `Helpers`, `MultiProcessor`.
 
 ---
 
