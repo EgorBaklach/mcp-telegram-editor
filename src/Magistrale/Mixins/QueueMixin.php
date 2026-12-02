@@ -9,9 +9,11 @@ class QueueMixin implements MixinInterface
 {
     public function cron(): Closure
     {
-        return function(string $expression, mixed $timestamp = null): ?AbstractDispatcher
+        return function(string|array $expression, mixed $timestamp = null, ?string $timezone = null): ?AbstractDispatcher
         {
-            /** @var AbstractDispatcher $this */ return new CronExpression($expression)->isDue(is_int($timestamp) ? '@'.$timestamp : ($timestamp ?? 'now')) ? $this : null;
+            /** @var AbstractDispatcher $this */ $time = is_int($timestamp) ? '@'.$timestamp : ($timestamp ?? 'now'); $timezone ??= $this->config['timezone'];
+
+            return array_any(is_array($expression) ? $expression : [$expression], fn(string $rule): bool => new CronExpression($rule)->isDue($time, $timezone)) ? $this : null;
         };
     }
 
