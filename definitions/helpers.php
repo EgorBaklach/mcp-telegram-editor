@@ -10,5 +10,5 @@ return [
     ],
     SourceDispatcher::class => [
         ArrayHelper::class,
-    ],
+    ]
 ];

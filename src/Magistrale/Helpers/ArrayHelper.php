@@ -7,17 +7,15 @@ class ArrayHelper implements OperatorInterface
     public function __invoke(): array
     {
         return [
-            'array.get' => function(mixed $array, string $key, mixed $default = null): mixed
+            'array.get' => function(array $value, string $key, mixed $default = null): mixed
             {
                 foreach(explode('.', $key) as $segment)
                 {
-                    if(!is_array($array) || !isset($array[$segment])) return $default;
-
-                    $array = $array[$segment];
+                    if(!isset($value[$segment])) return $default; $value = $value[$segment];
                 }
 
-                return $array;
-            },
+                return $value;
+            }
         ];
     }
 }

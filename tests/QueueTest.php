@@ -6,7 +6,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use Magistrale\Agents\AgyAgent;
-use Magistrale\Contracts\CacheInterface;
+use Magistrale\Contracts\{CacheInterface, OperableInterface};
 use Magistrale\Dispatchers\Queue\WorkDispatcher;
 use PHPUnit\Framework\Attributes\TestDox;
 use Symfony\Component\Console\Command\Command;
@@ -51,92 +51,129 @@ class QueueTest extends TestCase
         $this->cache->deleteMultiple(['queue:pending', 'queue:active', 'queue:paused', 'lock:queue:work', 'lock:queue:status', 'lock:queue:switch', 'lock:queue:remove', 'lock:queue:clear', 'lock:source:openrouter', 'lock:source:fl', 'lock:source:hh', 'lock:source:report']);
     }
 
-    #[TestDox('QueueMixin::cron: корректно вычисляет совпадения 5-польных масок (*, */N, списки A,B,C и диапазоны A-B)')]
-    public function testCronExpressionParser(): void
+    private function dispatcherWithTemplates(array $templates): WorkDispatcher
     {
-        $ts0600 = mktime(6, 0, 0, 10, 29, 2026);
-        $ts0610 = mktime(6, 10, 0, 10, 29, 2026);
-        $ts0620 = mktime(6, 20, 0, 10, 29, 2026);
-        $ts0700 = mktime(7, 0, 0, 10, 29, 2026);
+        $container = $this->bootContainer(); $config = require __DIR__.'/../definitions/queue.php';
 
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('0 */6 * * *', $ts0600, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('0 */6 * * *', $ts0700, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('0 */6 * * *', $ts0610, 'UTC'));
+        $container->extend('queue')->setConcrete(['templates' => $templates + $config['templates']] + $config);
 
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('10,30,50 * * * *', $ts0610, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('10,30,50 * * * *', $ts0620, 'UTC'));
-
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('*/15 * * * *', $ts0600, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('*/15 * * * *', $ts0610, 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('*/30 * * * *', $ts0600, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('*/30 * * * *', $ts0620, 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@hourly', $ts0600, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('@hourly', $ts0610, 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('@daily', mktime(0, 0, 0, 10, 29, 2026), 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('0 0 * * 7', mktime(0, 0, 0, 11, 1, 2026), 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('20,40 * * * *', $ts0620, 'UTC'));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron('0-20 5-7 * * 1-5', $ts0610, 'UTC'));
-        $this->assertNull($this->dispatcher->cron('25-50 5-7 * * 1-5', $ts0610, 'UTC'));
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->dispatcher->cron('invalid cron string', $ts0600, 'UTC');
+        return $container->get(WorkDispatcher::class);
     }
 
-    #[TestDox('QueueMixin::cron: поддерживает композит массивов (Будни vs Выходные), часовой пояс из конфига и валидирует definitions/queue.php')]
-    public function testCompositeCronScheduleAndTimezone(): void
+    private function assertThrowsInvalid(callable $callback, string $fragment): void
     {
-        $config = $this->container->get('queue'); $schedule = $config['schedules']['source:monitor --fl']; $tz = new DateTimeZone('Asia/Yekaterinburg');
+        try
+        {
+            $callback(); $this->fail('Ожидалось исключение InvalidArgumentException: '.$fragment);
+        }
+        catch(InvalidArgumentException $e)
+        {
+            $this->assertStringContainsString($fragment, $e->getMessage());
+        }
+    }
+
+    #[TestDox('ScheduleOperator: валидирует definitions/queue.php через schedule.due и корректно считает окна Будни vs Выходные (Asia/Yekaterinburg vs UTC)')]
+    public function testWeekdaysScheduleAndTimezoneBoundaries(): void
+    {
+        $config = $this->container->get('queue'); $tz = new DateTimeZone('Asia/Yekaterinburg');
 
         foreach($config['schedules'] as $expression)
         {
-            foreach(is_array($expression) ? $expression : [$expression] as $rule) $this->assertTrue(CronExpression::isValidExpression($rule));
+            $result = $this->dispatcher->callback->schedule('due', $expression);
+
+            $this->assertTrue($result === null || $result === $this->dispatcher);
         }
 
+        $rules = $config['templates']['weekdays'];
+        $due = fn(DateTimeImmutable|string $time, string $timezone = 'Asia/Yekaterinburg'): bool => array_any($rules, fn(string $rule): bool => new CronExpression($rule)->isDue($time, $timezone));
+
         // Будний день (четверг, Asia/Yekaterinburg): ночь раз в час, утро/вечер 30 мин, день 9-17 каждые 15 мин
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 03:00:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 03:30:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 06:30:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 06:15:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 09:00:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 09:15:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 09:30:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 17:45:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 18:15:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 18:30:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 22:30:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 23:00:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-29 23:30:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 03:00:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-10-29 03:30:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 06:30:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-10-29 06:15:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 09:00:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 09:15:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 17:45:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-10-29 18:15:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 18:30:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 22:30:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-29 23:00:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-10-29 23:30:00', $tz)));
 
-        // Выходные (суббота и воскресенье, Asia/Yekaterinburg): днём максимум раз в 30 мин, без 15-минутного пика
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-31 03:00:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-31 03:30:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-31 12:00:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-31 12:15:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-10-31 12:30:00', $tz)));
-        $this->assertNull($this->dispatcher->cron($schedule, new DateTimeImmutable('2026-11-01 15:15:00', $tz)));
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, new DateTimeImmutable('2026-11-01 15:30:00', $tz)));
+        // Выходные (суббота и воскресенье, Asia/Yekaterinburg): без 15-минутного пика
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-31 12:00:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-10-31 12:15:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-10-31 12:30:00', $tz)));
+        $this->assertFalse($due(new DateTimeImmutable('2026-11-01 15:15:00', $tz)));
+        $this->assertTrue($due(new DateTimeImmutable('2026-11-01 15:30:00', $tz)));
 
-        // Сравнение часовых поясов для одного Unix timestamp: 04:15 UTC === 09:15 Asia/Yekaterinburg
-        $utc0415 = new DateTimeImmutable('2026-10-29 04:15:00', new DateTimeZone('UTC'))->getTimestamp();
-        $this->assertSame($this->dispatcher, $this->dispatcher->cron($schedule, $utc0415));
-        $this->assertNull($this->dispatcher->cron($schedule, $utc0415, 'UTC'));
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->dispatcher->cron(['@hourly', 'invalid cron'], $utc0415);
+        // Сдвиг часового пояса для одного Unix timestamp: 04:15 UTC === 09:15 Asia/Yekaterinburg
+        $utc0415 = '@'.new DateTimeImmutable('2026-10-29 04:15:00', new DateTimeZone('UTC'))->getTimestamp();
+        $this->assertTrue($due($utc0415, 'Asia/Yekaterinburg'));
+        $this->assertFalse($due($utc0415, 'UTC'));
     }
 
-    #[TestDox('QueueManagerCommand и QueueMixin: дедуплицируют push, читают RESP-массивы и управляют очередью (--status, --switch, --remove, --clear)')]
+    #[TestDox('ScheduleOperator: изолирует состояние между вызовами, раскрывает вложенные шаблоны и ловит циклы, дубликаты и битые маски')]
+    public function testScheduleOperatorVulnerableEdgeCases(): void
+    {
+        $this->assertInstanceOf(OperableInterface::class, $this->dispatcher);
+
+        $queue = $this->container->get('queue'); $tz = new DateTimeZone($queue['timezone']);
+        $nextMinute = new DateTimeImmutable('+1 minute', $tz)->format('i H * * *');
+
+        // Изоляция состояния между повторными вызовами (new self()): два вызова подряд не конфликтуют как дубликат
+        $this->assertSame($this->dispatcher, $this->dispatcher->callback->schedule('due', '* * * * *'));
+        $this->assertSame($this->dispatcher, $this->dispatcher->callback->schedule('due', '* * * * *'));
+        $this->assertSame($this->dispatcher, $this->dispatcher->callback->schedule('due', ['weekdays', '* * * * *']));
+        $this->assertNull($this->dispatcher->callback->schedule('due', $nextMinute));
+        $this->assertNull($this->dispatcher->callback->schedule('due', []));
+
+        // Уязвимые кейсы: дубликаты масок, битая маска в хвосте (несмотря на * * * * * первым), неизвестный шаблон
+        $this->assertThrowsInvalid(fn() => $this->dispatcher->callback->schedule('due', ['weekdays', '@hourly']), 'Дублирующая cron-маска');
+        $this->assertThrowsInvalid(fn() => $this->dispatcher->callback->schedule('due', ['@hourly', '@hourly']), 'Дублирующая cron-маска');
+        $this->assertThrowsInvalid(fn() => $this->dispatcher->callback->schedule('due', ['* * * * *', 'invalid cron']), 'Невалидная cron-маска');
+        $this->assertThrowsInvalid(fn() => $this->dispatcher->callback->schedule('due', 'unknown_template'), 'Невалидная cron-маска');
+
+        // После выброса исключения оператор не «отравлен» и продолжает штатно работать
+        $this->assertSame($this->dispatcher, $this->dispatcher->callback->schedule('due', '* * * * *'));
+
+        // Вложенные шаблоны, самоцикл, взаимный цикл и ромбовидный дубликат
+        $custom = $this->dispatcherWithTemplates([
+            'always' => '* * * * *',
+            'custom' => 'always',
+            'extended' => ['weekdays', 'custom'],
+            'self' => 'self',
+            'cycle_a' => ['cycle_b'],
+            'cycle_b' => ['cycle_a'],
+            'base' => ['@hourly'],
+            'branch_a' => ['base', '*/30 6-22 * * *'],
+            'branch_b' => ['base', '*/15 9-17 * * 1-5'],
+        ]);
+
+        $this->assertSame($custom, $custom->callback->schedule('due', 'custom'));
+        $this->assertSame($custom, $custom->callback->schedule('due', 'extended'));
+        $this->assertThrowsInvalid(fn() => $custom->callback->schedule('due', 'self'), 'Циклическая ссылка на шаблон: self');
+        $this->assertThrowsInvalid(fn() => $custom->callback->schedule('due', 'cycle_a'), 'Циклическая ссылка на шаблон: cycle_a');
+        $this->assertThrowsInvalid(fn() => $custom->callback->schedule('due', ['branch_a', 'branch_b']), 'Дублирующая cron-маска в расписании: @hourly');
+    }
+
+    #[TestDox('QueueManagerCommand и QueueMixin: дедуплицируют 1-й элемент и команды с точкой, управляют паузой (pause) и очередью')]
     public function testQueueManagementLifecycle(): void
     {
         $output = new BufferedOutput();
 
+        // Уязвимые кейсы push(): дубликат элемента с индексом 0 и задача с точкой в аргументах
         $this->assertTrue($this->dispatcher->push('source:monitor --fl'));
         $this->assertFalse($this->dispatcher->push('source:monitor --fl'));
         $this->assertTrue($this->dispatcher->push('source:monitor --hh'));
-        $this->assertSame(['source:monitor --fl', 'source:monitor --hh'], $this->dispatcher->pending());
+        $this->assertTrue($this->dispatcher->push('source:monitor --arg=v1.0'));
+        $this->assertFalse($this->dispatcher->push('source:monitor --arg=v1.0'));
+        $this->assertSame(['source:monitor --fl', 'source:monitor --hh', 'source:monitor --arg=v1.0'], $this->dispatcher->pending());
 
+        $this->assertFalse($this->dispatcher->pause());
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--switch' => true]), $output));
-        $this->assertFalse($this->dispatcher->state());
+        $this->assertTrue($this->dispatcher->pause());
         $this->assertStringContainsString('Очередь поставлена на паузу', $output->fetch());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--status' => true]), $output));
@@ -147,10 +184,10 @@ class QueueTest extends TestCase
 
         $this->assertSame(Command::FAILURE, $this->command->run(new ArrayInput(['--remove' => null]), $output));
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--remove' => 'source:monitor --fl']), $output));
-        $this->assertSame(['source:monitor --hh'], $this->dispatcher->pending());
+        $this->assertSame(['source:monitor --hh', 'source:monitor --arg=v1.0'], $this->dispatcher->pending());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--switch' => true]), $output));
-        $this->assertTrue($this->dispatcher->state());
+        $this->assertFalse($this->dispatcher->pause());
 
         $this->assertSame(Command::SUCCESS, $this->command->run(new ArrayInput(['--clear' => true]), $output));
         $this->assertSame([], $this->dispatcher->pending());
@@ -182,7 +219,7 @@ class QueueTest extends TestCase
 
         $this->container->add(AgyAgent::class, $agent);
 
-        $this->dispatcher->cron('0 */6 * * *', mktime(6, 0, 0, 10, 29, 2026), 'UTC')?->push('source:monitor --openrouter');
+        $this->dispatcher->callback->schedule('due', '* * * * *')?->push('source:monitor --openrouter');
         $this->dispatcher->push('source:monitor --invalid');
         $this->dispatcher->push('source:monitor --fl');
         $this->dispatcher->push('source:monitor --hh');

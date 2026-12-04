@@ -4,7 +4,7 @@ class StatusDispatcher extends AbstractDispatcher
 {
     public function dispatch(mixed $payload = null): bool
     {
-        $this->logger->info('Статус очереди: '.($this->state() ? 'Активна' : 'На паузе'));
+        $this->logger->info('Статус очереди: '.($this->pause() ? 'На паузе' : 'Активна'));
 
         $this->logger->comment('Выполняется сейчас: '.$this->cache->get($this->config['keys']['active'], 'нет'));
 

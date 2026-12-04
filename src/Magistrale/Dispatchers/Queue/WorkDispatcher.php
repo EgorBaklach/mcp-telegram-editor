@@ -8,9 +8,9 @@ class WorkDispatcher extends AbstractDispatcher
 {
     public function dispatch(mixed $payload = null): bool
     {
-        if(!$this->state()) return $this->logger->comment('Очередь поставлена на паузу.');
+        if($this->pause()) return $this->logger->comment('Очередь поставлена на паузу.');
 
-        foreach($this->config['schedules'] as $job => $expression) $this->cron($expression)?->push($job);
+        foreach($this->config['schedules'] as $job => $expression) $this->callback->schedule('due', $expression)?->push($job);
 
         while($job = $this->cache->command('LPOP', $this->config['keys']['pending']))
         {
@@ -32,7 +32,7 @@ class WorkDispatcher extends AbstractDispatcher
                 $this->cache->delete($this->config['keys']['active']);
             }
 
-            if(!$this->state()) break;
+            if($this->pause()) break;
         }
 
         return true;

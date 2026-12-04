@@ -1,12 +1,12 @@
 <?php namespace Magistrale\Dispatchers\Queue;
 
 use League\Container\DefinitionContainerInterface;
-use Magistrale\Contracts\{CacheInterface, ConsoleLoggerInterface, DispatcherInterface, MacroableInterface, ObservableInterface};
-use Magistrale\Traits\{MacroableTrait, ObservableTrait};
+use Magistrale\Contracts\{CacheInterface, ConsoleLoggerInterface, DispatcherInterface, MacroableInterface, ObservableInterface, OperableInterface};
+use Magistrale\Traits\{MacroableTrait, ObservableTrait, OperableTrait};
 
-abstract class AbstractDispatcher implements DispatcherInterface, MacroableInterface, ObservableInterface
+abstract class AbstractDispatcher implements DispatcherInterface, MacroableInterface, ObservableInterface, OperableInterface
 {
-    use MacroableTrait, ObservableTrait;
+    use MacroableTrait, ObservableTrait, OperableTrait;
 
     public readonly array $config;
 

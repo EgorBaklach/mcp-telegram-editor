@@ -2,7 +2,7 @@
 
 ИИ-ориентированный MCP-сервер (Model Context Protocol, `mcp/sdk 0.10`) на базе PHP-фреймворка **Microbe** (**PHP 8.6**), предназначенный для автоматизации управления Telegram-каналами и автономного мониторинга внешних источников данных (OpenRouter, FL.ru, HH.ru) через AI-агентов и встроенный менеджер очереди в Redis.
 
-Проект спроектирован с учётом жёстких лимитов VPS (`memory_limit=128M`, `max_execution_time=300`, 1 vCPU), принципов SOLID, лаконичности кода и полного покрытия бизнес-логики тестами (`32 tests, 265 assertions`, PHPUnit 13.4).
+Проект спроектирован с учётом жёстких лимитов VPS (`memory_limit=128M`, `max_execution_time=300`, 1 vCPU), принципов SOLID, лаконичности кода и полного покрытия бизнес-логики тестами (`34 tests, 311 assertions`, PHPUnit 13.4).
 
 ---
 
@@ -18,7 +18,7 @@
 * **Модульные определения (`definitions/*.php`)**: Все 14 конфигураций (`agents`, `clients`, `commands`, `database`, `dependencies`, `helpers`, `mcp`, `mixins`, `observers`, `operators`, `queue`, `redis`, `sources`, `template`) разнесены по отдельным файлам и автоматически собираются в `config/definitions.php`.
 * **Трёхуровневая формула декомпозиции (`MacroableInterface` → `OperableInterface` → `Abstract*`)**:
   1. **Миксины (`*Mixin.php`)** — работа с «сырыми» данными (`Dom\HTMLDocument`, `SimpleXMLElement`, `array_any()`, pipe `|>`, `mb_trim()`, экранирование, `ingest()`, `prepare()`).
-  2. **Колбэки, Хелперы и Операторы (`CallbackInterface` / `OperatorInterface`)** — операционные конвейеры (`pipe`) и переиспользуемые хелперы (`ArrayHelper` `'array.get'`, `RedisOperator` `'redis.encode'`, `MigrateOperator`, `FLOperator`, `HHOperator`).
+  2. **Колбэки, Хелперы и Операторы (`CallbackInterface` / `OperatorInterface`)** — операционные конвейеры (`pipe`) и переиспользуемые хелперы (`ArrayHelper` `'array.get'`, `RedisOperator` `'redis.encode'`, `ScheduleOperator` `'schedule.resolve'`/`'schedule.due'`, `MigrateOperator`, `FLOperator`, `HHOperator`).
   3. **Абстракции и Классы (`Abstract*`, `*Dispatcher`, `*Observer`)** — общий конструктор и `setCallback()` вынесены в `Abstract*`, а дочерние классы исполняют конвейер в едином контуре `try / catch(Throwable $e)` с уведомлением наблюдателя (`$this->observer->update($e)`).
 * **Шаблонизатор (`TemplateProvider` + `league/plates`)**: Автоэкранирование строковых переменных через `$template->e()` и шаблоны `storage/app/templates/*.plate.php` (`fl`, `hh`, `report`, `exception`, `migration`).
 * **Система наблюдателей (`ObservableInterface` & `ObserverInterface`)**: Инфлектор `ObserverInflector` автоматически подключает `TelegramObserver` к клиентам источников, диспетчерам, командам и инструментам `NotifyTool`, `NotifyOrderTool`, `NotifyVacancyTool`.
@@ -93,11 +93,11 @@ HTTP-маршруты в [`routes/web.php`](routes/web.php) принимают `
 | `HHDispatcher` | `HHMixin`, `HHOperator` | Забирает вакансии HH.ru из `HH-Lux-InitialState` (`fetch.native`, `Dom\HTMLDocument`) или RSS (`fetch.rss`), склеивает мультирегиональные клоны в `address`, фильтрует стоп-слова/короткие описания и сохраняет кандидатов (`published IS NULL`). |
 | `ReportDispatcher` | `TelegramObserver` | Агрегирует 24-часовую воронку (`total` / `published`) по всем источникам из БД и отправляет сводный отчёт админу по шаблону `report.plate.php`. |
 
-### 📬 Менеджер очереди и планировщик (`Magistrale\Dispatchers\Queue` + `QueueMixin`)
+### 📬 Менеджер очереди и планировщик (`Magistrale\Dispatchers\Queue` + `QueueMixin` + `ScheduleOperator`)
 
 | Диспетчер | CLI-флаг | Описание |
 |---|---|---|
-| `WorkDispatcher` | `--work` | Проверяет расписания из `definitions/queue.php` через `QueueMixin::cron()` (`dragonmantank/cron-expression`), ставит новые задачи в FIFO-список Redis с O(1) дедупликацией и выполняет их строго последовательно без наложения процессов `agy` в RAM. |
+| `WorkDispatcher` | `--work` | Проверяет расписания из `definitions/queue.php` через конвейер `ScheduleOperator` (`schedule.resolve` → `schedule.due` на `dragonmantank/cron-expression` с поддержкой строк, композитных массивов, шаблонов и `QUEUE_TIMEZONE`), ставит новые задачи в FIFO-список Redis с O(1) дедупликацией (`QueueMixin`) и выполняет их строго последовательно без наложения процессов `agy` в RAM. |
 | `StatusDispatcher` | `--status` | Выводит статус очереди (активна / на паузе), текущую активную задачу и список ожидающих. |
 | `SwitchDispatcher` | `--switch` | Переключает состояние паузы очереди в Redis. |
 | `RemoveDispatcher` | `--remove="cmd"` | Удаляет конкретную задачу из очереди ожидания (`LREM`). |
@@ -148,7 +148,7 @@ docker exec mcp-telegram-editor php bin/console.php source:report --daily
 ```
 
 ### Менеджер очереди и расписаний (`queue:manager`)
-Расписание в [`definitions/queue.php`](definitions/queue.php): `openrouter` (`0 */6 * * *`), `fl` (`*/30 * * * *`), `hh` (`*/30 * * * *`), `report --daily` (`0 18 * * *`).
+Расписание в [`definitions/queue.php`](definitions/queue.php) (`timezone` из `QUEUE_TIMEZONE`, по умолчанию `Asia/Yekaterinburg`): `openrouter` (`0 */6 * * *`), `fl` и `hh` (шаблон `weekdays`: `@hourly`, `*/30 6-22 * * *`, `*/15 9-17 * * 1-5`), `report --daily` (`0 18 * * *`).
 ```bash
 docker exec mcp-telegram-editor php bin/console.php queue:manager --work
 docker exec mcp-telegram-editor php bin/console.php queue:manager --status
@@ -161,7 +161,7 @@ docker exec mcp-telegram-editor php bin/console.php queue:manager --clear
 
 ## 🧪 Тестирование
 
-Все тесты запускаются внутри контейнера через PHPUnit 13.4 на PHP 8.6 (`32 tests, 265 assertions`, 0 warnings/deprecations):
+Все тесты запускаются внутри контейнера через PHPUnit 13.4 на PHP 8.6 (`34 tests, 311 assertions`, 0 warnings/deprecations):
 
 ```bash
 docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
@@ -177,7 +177,7 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 | `FL` | `FLDispatcher`, `FLOperator`, `FLMixin` (`Dom\HTMLDocument` + `SimpleXMLElement`), дедупликация по `project_id`/`hash`, отсев мелких задач, RSS-фоллбэк, `CheckNewOrdersTool`, `NotifyOrderTool`, `MarkOrderTool`. |
 | `HH` | `HHDispatcher`, `HHOperator`, `HHMixin` (`HH-Lux-InitialState` через `Dom\HTMLDocument`, склейка `address`, `hh_schedule[]`), RSS-фоллбэк, `CheckNewVacanciesTool`, `NotifyVacancyTool`, `MarkVacancyTool`. |
 | `SourceMonitor` | PSR-16 `CacheInterface` + `RedisOperator`, атомарные локи (`SET NX EX`), жизненный цикл эфемерного `HOME` в `AgyAgent`, проброс моделей из `AgentProvider`, `SourceMonitorCommand` и `source:report --daily`. |
-| `Queue` | `QueueMixin::cron()` (`dragonmantank/cron-expression`), дедупликация `push()`, чтение RESP-массивов, управление (`--status`/`--switch`/`--remove`/`--clear`) и последовательное FIFO-выполнение в `WorkDispatcher`. |
+| `Queue` | `ScheduleOperator` (`schedule.resolve` / `schedule.due` для строк, композитов массивов, шаблонов и `timezone` на `dragonmantank/cron-expression`), `QueueMixin` (дедупликация `push()`, `pending()`, `state()`), чтение RESP-массивов, управление (`--status`/`--switch`/`--remove`/`--clear`) и последовательное FIFO-выполнение в `WorkDispatcher`. |
 
 ---
 
@@ -229,10 +229,10 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 │       ├── Logging/            # ConsoleLogger, StderrLogger
 │       ├── Mixins/             # CommandMixin, EloquentMixin, QueryMixin, QueueMixin
 │       ├── Models/             # Migration
-│       ├── Operators/          # MigrateOperator, RedisOperator
+│       ├── Operators/          # MigrateOperator, RedisOperator, ScheduleOperator
 │       ├── Providers/          # AgentProvider, CallbackProvider, ClientProvider, DatabaseServiceProvider, McpServiceProvider, RedisProvider, TemplateProvider
 │       └── Traits/             # MacroableTrait, ObservableTrait, OperableTrait
-├── tests/                      # Тесты PHPUnit 13.4 (32 теста, 265 проверок)
+├── tests/                      # Тесты PHPUnit 13.4 (34 теста, 311 проверок)
 ├── _ide_helper.php             # Стабы для IDE (Intelephense)
 ├── Dockerfile                  # php:8.6-cli-alpine + composer:2.11 + mbstring/pdo_pgsql/zip
 ├── docker-compose.yml

@@ -122,7 +122,7 @@ class HHMixin extends AbstractMixin
     {
         return function(ResponseInterface $response): ?string
         {
-            /** @var HHDispatcher $this */ $vacancy = $this->callback->array('get', $this->lux($response), 'vacancyView.vacancyFull.vacancy', []);
+            /** @var HHDispatcher $this */ $vacancy = $this->callback->array('get', (array) $this->lux($response), 'vacancyView.vacancyFull.vacancy', []);
 
             if(!$html = $vacancy['description'] ?? $vacancy['brandedDescription'] ?? null)
             {

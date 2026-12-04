@@ -4,7 +4,7 @@ class SwitchDispatcher extends AbstractDispatcher
 {
     public function dispatch(mixed $payload = null): bool
     {
-        if($this->state())
+        if(!$this->pause())
         {
             $this->cache->set($this->config['keys']['paused'], '1');
             $this->logger->info('Очередь поставлена на паузу.');
