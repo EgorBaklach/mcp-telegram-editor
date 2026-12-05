@@ -68,7 +68,7 @@ return [
         ],
         'hh' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых вакансий HH.ru'],
-            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-high'],
+            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-medium'],
             'dispatcher' => HHDispatcher::class,
             'lock' => 'lock:source:hh',
         ],

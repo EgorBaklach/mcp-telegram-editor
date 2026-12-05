@@ -1,8 +1,10 @@
 <?php namespace App\Traits;
 
 use App\Enums\SourceStatus;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\{
+    Model,
+    Builder
+};
 
 /**
  * @method static Builder<Model> query()
@@ -27,10 +29,7 @@ trait SourceTrait
 
     public static function pendingCount(): int
     {
-        return static::query()
-            ->toBase()
-            ->where('status', SourceStatus::pending->value)
-            ->count();
+        return static::query()->toBase()->where('status', SourceStatus::pending->value)->count();
     }
 
     public static function mark(int|string $id, SourceStatus $status): bool

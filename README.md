@@ -2,7 +2,7 @@
 
 ИИ-ориентированный MCP-сервер (Model Context Protocol, `mcp/sdk 0.10`) на базе PHP-фреймворка **Microbe** (**PHP 8.6**), предназначенный для автоматизации управления Telegram-каналами и автономного мониторинга внешних источников данных (OpenRouter, FL.ru, HH.ru) через AI-агентов и встроенный менеджер очереди в Redis.
 
-Проект спроектирован с учётом жёстких лимитов VPS (`memory_limit=128M`, `max_execution_time=300`, 1 vCPU), принципов SOLID, лаконичности кода и полного покрытия бизнес-логики тестами (`34 tests, 311 assertions`, PHPUnit 13.4).
+Проект спроектирован с учётом жёстких лимитов VPS (`memory_limit=128M`, `max_execution_time=300`, 1 vCPU), принципов SOLID, лаконичности кода и полного покрытия бизнес-логики тестами (`35 tests, 334 assertions`, PHPUnit 13.4).
 
 ---
 
@@ -13,17 +13,17 @@
 * **Слои (`Framework` / `Magistrale` / `App`)**:
   * `src/Framework/` — базовое ядро фреймворка Microbe (HTTP/CLI-рантайм, роутинг `POST`/`DELETE`/`OPTIONS`, провайдеры с O(1) картой, инфлекторы на `WeakMap`).
   * `src/Magistrale/` — переиспользуемый инфраструктурный слой (клиенты API, драйверы AI-агентов, PSR-16 кэш и распределённые Redis-локи, менеджер очереди и cron-планировщик, система миграций, миксины, хелперы, колбэки, наблюдатели и операторы; **0 зависимостей от `App\`**).
-  * `src/App/` — прикладная бизнес-логика проекта (контроллер MCP, диспетчеры Telegram, источников и суточного отчёта, `TelegramObserver`, модели Eloquent, прикладные миксины на `Dom\HTMLDocument` / `SimpleXMLElement`, операторы и 15 MCP-инструментов).
-* **DI-Контейнер (`League\Container`)**: Полная поддержка auto-wiring, ленивых `BootableServiceProviderInterface`-провайдеров (`AgentProvider`, `CallbackProvider`, `ClientProvider`, `DatabaseServiceProvider`, `McpServiceProvider`, `RedisProvider`, `TemplateProvider`) и инфлекторов (`MixinInflector`, `CallbackInflector`, `ObserverInflector`, `SourceInflector` с нативным `instanceof`-поиском через `array_find()`).
+  * `src/App/` — прикладная бизнес-логика проекта (контроллер MCP, диспетчеры Telegram, источников и суточного отчёта, `TelegramObserver`, доменный enum `SourceStatus`, трейты `PendingTrait` / `SourceTrait`, модели Eloquent, прикладные миксины на `Dom\HTMLDocument` / `SimpleXMLElement`, операторы и 15 MCP-инструментов).
+* **DI-Контейнер (`League\Container`)**: Полная поддержка auto-wiring, ленивых `BootableServiceProviderInterface`-провайдеров (`AgentProvider`, `CallbackProvider`, `ClientProvider`, `DatabaseServiceProvider`, `McpServiceProvider`, `RedisProvider`, `TemplateProvider`) и инфлекторов (`MixinInflector`, `CallbackInflector`, `ObserverInflector`, `SourceInflector` с `setup(Client, Model)` и приоритетным поиском через `array_reduce` по `class_parents`/`class_implements`).
 * **Модульные определения (`definitions/*.php`)**: Все 14 конфигураций (`agents`, `clients`, `commands`, `database`, `dependencies`, `helpers`, `mcp`, `mixins`, `observers`, `operators`, `queue`, `redis`, `sources`, `template`) разнесены по отдельным файлам и автоматически собираются в `config/definitions.php`.
 * **Трёхуровневая формула декомпозиции (`MacroableInterface` → `OperableInterface` → `Abstract*`)**:
   1. **Миксины (`*Mixin.php`)** — работа с «сырыми» данными (`Dom\HTMLDocument`, `SimpleXMLElement`, `array_any()`, pipe `|>`, `mb_trim()`, экранирование, `ingest()`, `prepare()`).
-  2. **Колбэки, Хелперы и Операторы (`CallbackInterface` / `OperatorInterface`)** — операционные конвейеры (`pipe`) и переиспользуемые хелперы (`ArrayHelper` `'array.get'`, `RedisOperator` `'redis.encode'`, `ScheduleOperator` `'schedule.resolve'`/`'schedule.due'`, `MigrateOperator`, `FLOperator`, `HHOperator`).
+  2. **Колбэки, Хелперы и Операторы (`CallbackInterface` / `OperatorInterface`)** — операционные конвейеры (`pipe`), компактные колбэки в `setCallback()` (`observer.notify`, `openrouter.free`, `report.funnel`, `redis.encode`) и вынесенные операторы/хелперы (`ArrayHelper` `'array.get'`, `ScheduleOperator` `'schedule.resolve'`/`'schedule.due'`, `MigrateOperator`, `FLOperator`, `HHOperator`).
   3. **Абстракции и Классы (`Abstract*`, `*Dispatcher`, `*Observer`)** — общий конструктор и `setCallback()` вынесены в `Abstract*`, а дочерние классы исполняют конвейер в едином контуре `try / catch(Throwable $e)` с уведомлением наблюдателя (`$this->observer->update($e)`).
 * **Шаблонизатор (`TemplateProvider` + `league/plates`)**: Автоэкранирование строковых переменных через `$template->e()` и шаблоны `storage/app/templates/*.plate.php` (`fl`, `hh`, `report`, `exception`, `migration`).
 * **Система наблюдателей (`ObservableInterface` & `ObserverInterface`)**: Инфлектор `ObserverInflector` автоматически подключает `TelegramObserver` к клиентам источников, диспетчерам, командам и инструментам `NotifyTool`, `NotifyOrderTool`, `NotifyVacancyTool`.
-* **База данных**: Автономный Eloquent (`Capsule\Manager`) поверх PostgreSQL с пакетной идемпотентной вставкой `QueryMixin::ingest()` / `EloquentMixin::ingest()` (`INSERT ... ON CONFLICT DO NOTHING RETURNING`).
-* **Кэш и распределённые блокировки (`CacheInterface` PSR-16 + `RedisProvider` + `RedisOperator`)**: Легковесный клиент поверх прямого TCP-сокета (протокол RESP с рекурсивным чтением массивов `*`), нативным `array_all()` в `setMultiple()` и защищённым `#[NoDiscard]` методом `locked()` (`SET key 1 NX EX ttl`).
+* **База данных**: Автономный Eloquent (`Capsule\Manager`) поверх PostgreSQL с пакетной идемпотентной вставкой `QueryMixin::ingest()` / `EloquentMixin::ingest()` (`INSERT ... ON CONFLICT DO NOTHING RETURNING`) и общим типом `source_status` ENUM (`pending`, `published`, `skipped`).
+* **Кэш и распределённые блокировки (`CacheInterface` PSR-16 + `RedisProvider`)**: Легковесный клиент поверх прямого TCP-сокета (протокол RESP с `redis.encode` в `setCallback()` и рекурсивным чтением массивов `*`), нативным `array_all()` в `setMultiple()` и защищённым `#[NoDiscard]` методом `locked()` (`SET key 1 NX EX ttl`).
 * **Сетевые клиенты (`Magistrale\Clients`)**:
   * `AbstractClient` — базовый клиент поверх `GuzzleHttp\Client` (`ObservableInterface`), автоматически перехватывающий сетевые сбои и не-200 ответы в `resolve()` с уведомлением `TelegramObserver` и возвратом `null` для перехода на фоллбек.
   * `TelegramClient` — поддержка Telegram Bot API 10.3 (`sendRichMessage` и `editMessageText` с `rich_message`), личных уведомлений админу (`notify()`) и SOCKS5-проксирования.
@@ -45,14 +45,14 @@
 | `delete_by_text` | `text` | `string` | Находит пост в БД по подстроке текста (регистронезависимый `ILIKE`) и удаляет его из Telegram-канала и БД. |
 | `edit` | `messageId`, `text` | `integer`, `string` | Редактирует текст опубликованного сообщения в Telegram (`editMessageText` с `rich_message`) и синхронизирует его в локальной БД (`updateOrCreate`). |
 | `search_posts` | `query` | `string` | Ищет опубликованные посты в локальной БД по ключевому слову/подстроке и возвращает JSON (`message_id`, `text`). |
-| `check_new_models` | — | — | Синхронизирует бесплатные модели OpenRouter с БД и возвращает JSON с новыми неопубликованными моделями. |
-| `mark_published` | `modelId` | `string` | Помечает модель OpenRouter как опубликованную (`published = true`) в БД по её `model_id`. |
-| `check_new_orders` | — | — | Синхронизирует заказы FL.ru с БД, отсеивает мелкие задачи/стоп-слова и возвращает JSON с новыми заказами (`published IS NULL`). |
+| `get_pending_models` | `sync` *(опц.)* | `bool` | Возвращает JSON-партию `pending`-моделей OpenRouter из БД (с `limit` из `definitions/clients.php`); при `sync=true` предварительно синхронизирует с API. |
+| `mark_model` | `modelId`, `status` *(опц.)* | `string`, `string` | Обновляет статус модели OpenRouter в БД по `model_id` (`published` / `skipped` через `SourceStatus`). |
+| `get_pending_orders` | `sync` *(опц.)* | `bool` | Возвращает JSON-партию `pending`-заказов FL.ru из БД (с `limit` из `definitions/clients.php`); при `sync=true` предварительно синхронизирует с FL.ru. |
 | `notify_order` | `payload` | `array` | Рендерит карточку заказа FL.ru по шаблону `storage/app/templates/fl.plate.php` (с оценкой, ставкой и текстом отклика) и отправляет админу в Telegram. |
-| `mark_order` | `projectId`, `published` | `integer`, `bool` | Помечает заказ FL.ru в БД по его `project_id` как отправленный (`true`) или отклонённый (`false`). |
-| `check_new_vacancies` | — | — | Синхронизирует вакансии HH.ru с БД, объединяет мультирегиональные клоны, отсеивает короткие/стоп-слова и возвращает JSON (`published IS NULL`). |
+| `mark_order` | `projectId`, `status` *(опц.)* | `integer`, `string` | Обновляет статус заказа FL.ru в БД по `project_id` (`published` / `skipped` через `SourceStatus`). |
+| `get_pending_vacancies` | `sync` *(опц.)* | `bool` | Возвращает JSON-партию `pending`-вакансий HH.ru из БД (с `limit` из `definitions/clients.php`); при `sync=true` предварительно синхронизирует с HH.ru. |
 | `notify_vacancy` | `payload` | `array` | Рендерит карточку вакансии HH.ru по шаблону `storage/app/templates/hh.plate.php` (с окладом, адресом, графиком и сопроводительным письмом) и отправляет админу в Telegram. |
-| `mark_vacancy` | `vacancyId`, `published` | `integer`, `bool` | Помечает вакансию HH.ru в БД по её `vacancy_id` как отправленную (`true`) или отклонённую (`false`). |
+| `mark_vacancy` | `vacancyId`, `status` *(опц.)* | `integer`, `string` | Обновляет статус вакансии HH.ru в БД по `vacancy_id` (`published` / `skipped` через `SourceStatus`). |
 
 ---
 
@@ -88,10 +88,10 @@ HTTP-маршруты в [`routes/web.php`](routes/web.php) принимают `
 
 | Диспетчер | Миксин / Оператор | Описание |
 |---|---|---|
-| `OpenRouterDispatcher` | `EloquentMixin::ingest()` | Запрашивает модели OpenRouter (`nat64()` с фоллбеком на `models()`), фильтрует бесплатные через колбэк `openrouter.free` и атомарно вставляет новые через `ON CONFLICT DO NOTHING RETURNING`. |
-| `FLDispatcher` | `FLMixin`, `FLOperator` | Забирает заказы FL.ru через AJAX-фильтр (`fetch.native`, `Dom\HTMLDocument`) или RSS (`fetch.rss`, `SimpleXMLElement`), дедуплицирует через `FLOrder::ingest()`, фильтрует бюджет/стоп-слова и догружает полное ТЗ (`published IS NULL`). |
-| `HHDispatcher` | `HHMixin`, `HHOperator` | Забирает вакансии HH.ru из `HH-Lux-InitialState` (`fetch.native`, `Dom\HTMLDocument`) или RSS (`fetch.rss`), склеивает мультирегиональные клоны в `address`, фильтрует стоп-слова/короткие описания и сохраняет кандидатов (`published IS NULL`). |
-| `ReportDispatcher` | `TelegramObserver` | Агрегирует 24-часовую воронку (`total` / `published`) по всем источникам из БД и отправляет сводный отчёт админу по шаблону `report.plate.php`. |
+| `OpenRouterDispatcher` | `PendingTrait`, `EloquentMixin::ingest()` | Запрашивает модели OpenRouter (`nat64()` с фоллбеком на `models()`), фильтрует бесплатные через колбэк `openrouter.free`, вставляет новые (`status = pending`) через `$this->model::ingest()` и отдаёт `pending()` / `count()`. |
+| `FLDispatcher` | `PendingTrait`, `FLMixin`, `FLOperator` | Забирает заказы FL.ru через AJAX-фильтр (`fetch.native`, `Dom\HTMLDocument`) или RSS (`fetch.rss`, `SimpleXMLElement`), дедуплицирует через `$this->model::ingest()` (`status = skipped`), фильтрует бюджет/стоп-слова и догружает полное ТЗ (`status = pending`). |
+| `HHDispatcher` | `PendingTrait`, `HHMixin`, `HHOperator` | Забирает вакансии HH.ru из `HH-Lux-InitialState` (`fetch.native`, `Dom\HTMLDocument`) или RSS (`fetch.rss`), склеивает мультирегиональные клоны в `address`, фильтрует стоп-слова/короткие описания и переводит кандидатов в `status = pending`. |
+| `ReportDispatcher` | `TelegramObserver` | Агрегирует 24-часовую воронку (`total` / `status = published`) по карте `definitions/sources.php` и отправляет сводный отчёт админу по шаблону `report.plate.php`. |
 
 ### 📬 Менеджер очереди и планировщик (`Magistrale\Dispatchers\Queue` + `QueueMixin` + `ScheduleOperator`)
 
@@ -121,9 +121,9 @@ HTTP-маршруты в [`routes/web.php`](routes/web.php) принимают `
 |---|---|---|---|---|
 | `Magistrale\Models\Migration` | `migrations` | `id` | `id`, `migration`, `batch` | История выполненных миграций БД. |
 | `App\Models\TelegramPost` | `telegram_posts` | `id` | `id`, `message_id`, `text`, `timestamps` | Локальная копия опубликованных постов Telegram-канала. |
-| `App\Models\OpenRouterModel` | `openrouter_models` | `id` | `id`, `model_id`, `name`, `accessible`, `context_length`, `modality`, `published`, `released_at`, `timestamps` | Реестр бесплатных моделей OpenRouter. |
-| `App\Models\FLOrder` | `fl_orders` | `project_id` | `project_id`, `hash`, `title`, `link`, `budget`, `description`, `published`, `timestamps` | Реестр заказов FL.ru (`published`: `null` — ожидает оценки агента, `true` — отправлен в бота, `false` — отсеян). |
-| `App\Models\HHVacancy` | `hh_vacancies` | `vacancy_id` | `vacancy_id`, `hash`, `title`, `company`, `address`, `schedule` (`hh_schedule[]`), `link`, `salary`, `description`, `published`, `timestamps` | Реестр вакансий HH.ru с мультирегиональным `address` и массивом форматов работы. |
+| `App\Models\OpenRouterModel` | `openrouter_models` | `model_id` | `id`, `model_id`, `name`, `accessible`, `context_length`, `modality`, `released_at`, `status` (`source_status`), `timestamps` | Реестр бесплатных моделей OpenRouter (`SourceTrait`, `$hidden = ['status']`). |
+| `App\Models\FLOrder` | `fl_orders` | `project_id` | `project_id`, `hash`, `title`, `link`, `budget`, `description`, `status` (`source_status`), `timestamps` | Реестр заказов FL.ru (`SourceTrait`, `$hidden = ['hash', 'status']`; `status`: `pending` / `published` / `skipped`). |
+| `App\Models\HHVacancy` | `hh_vacancies` | `vacancy_id` | `vacancy_id`, `hash`, `title`, `company`, `address`, `schedule` (`hh_schedule[]`), `link`, `salary`, `description`, `status` (`source_status`), `timestamps` | Реестр вакансий HH.ru с мультирегиональным `address`, массивом форматов работы и `SourceTrait`. |
 
 ---
 
@@ -139,7 +139,7 @@ docker exec mcp-telegram-editor php bin/console.php db:migrate --new=TableName
 ```
 
 ### Мониторинг внешних источников и суточный отчёт (`source:monitor`, `source:report`)
-Привязка драйвера и модели задаётся в [`definitions/commands.php`](definitions/commands.php) (`openrouter` → `gemini-4-neon-xhigh`, `fl` и `hh` → `gemini-4-hydrogen-xhigh`):
+Команда `source:monitor` сначала выполняет PHP pre-check через диспатчер источника (`dispatch()` → `count()`) и запускает AI-агента только при наличии `pending`-записей. Привязка диспатчера, драйвера и модели задаётся в [`definitions/commands.php`](definitions/commands.php) (`openrouter` → `gemini-4-neon-xhigh`, `fl` → `gemini-4-hydrogen-high`, `hh` → `gemini-4-hydrogen-medium`):
 ```bash
 docker exec mcp-telegram-editor php bin/console.php source:monitor --openrouter
 docker exec mcp-telegram-editor php bin/console.php source:monitor --fl
@@ -148,7 +148,7 @@ docker exec mcp-telegram-editor php bin/console.php source:report --daily
 ```
 
 ### Менеджер очереди и расписаний (`queue:manager`)
-Расписание в [`definitions/queue.php`](definitions/queue.php) (`timezone` из `QUEUE_TIMEZONE`, по умолчанию `Asia/Yekaterinburg`): `openrouter` (`0 */6 * * *`), `fl` и `hh` (шаблон `weekdays`: `@hourly`, `*/30 6-22 * * *`, `*/15 9-17 * * 1-5`), `report --daily` (`0 18 * * *`).
+Расписание в [`definitions/queue.php`](definitions/queue.php) (`timezone` из `QUEUE_TIMEZONE`, по умолчанию `Asia/Yekaterinburg`): `openrouter` (`0 */6 * * *`), `fl` (шаблон `weekdays`: `@hourly`, `*/30 6-22 * * *`, `*/15 9-17 * * 1-5`), `hh` (`0 10,12,14,16,18,20,22 * * 1-5` и `0 10,14,18,22 * * 6,0`), `report --daily` (`0 23 * * *`).
 ```bash
 docker exec mcp-telegram-editor php bin/console.php queue:manager --work
 docker exec mcp-telegram-editor php bin/console.php queue:manager --status
@@ -161,7 +161,7 @@ docker exec mcp-telegram-editor php bin/console.php queue:manager --clear
 
 ## 🧪 Тестирование
 
-Все тесты запускаются внутри контейнера через PHPUnit 13.4 на PHP 8.6 (`34 tests, 311 assertions`, 0 warnings/deprecations):
+Все тесты запускаются внутри контейнера через PHPUnit 13.4 на PHP 8.6 (`35 tests, 334 assertions`, 0 warnings/deprecations):
 
 ```bash
 docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
@@ -171,13 +171,13 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 |---|---|
 | `Application` | Загрузка всех модульных определений `definitions/*.php`, `TemplateProvider`, `MixinInflector` и `AggregateProvider`. |
 | `Http` | Preflight `OPTIONS` (`204`), закрытие MCP-сессий `DELETE /` без дублирования маршрутов `OPTIONS`, CORS и middleware (`Credentials`, `Profiler`). |
-| `DatabaseMigration` | Подключение к PostgreSQL, `UpDispatcher`, `DownDispatcher` (батчи, ID, `all`, защита от невалидных целей) и `CreateDispatcher`. |
+| `DatabaseMigration` | Подключение к PostgreSQL, `UpDispatcher`, `DownDispatcher` (батчи, ID, `all`, защита от невалидных целей), `CreateDispatcher` и обратимость миграции `source_status` с порядком колонок. |
 | `Telegram` | Все 7 инструментов Telegram (`publish`, `notify`, `edit`, `delete`, `delete_by_text`, `search_posts`, `ping`), `TelegramObserver`, откат транзакций и экранирование `%`/`_` в `ILIKE`. |
-| `OpenRouter` | `OpenRouterDispatcher` (`ingest()`), `CheckNewModelsTool`, `MarkPublishedTool` и NAT64 IPv6 failover в `OpenRouterClient`. |
-| `FL` | `FLDispatcher`, `FLOperator`, `FLMixin` (`Dom\HTMLDocument` + `SimpleXMLElement`), дедупликация по `project_id`/`hash`, отсев мелких задач, RSS-фоллбэк, `CheckNewOrdersTool`, `NotifyOrderTool`, `MarkOrderTool`. |
-| `HH` | `HHDispatcher`, `HHOperator`, `HHMixin` (`HH-Lux-InitialState` через `Dom\HTMLDocument`, склейка `address`, `hh_schedule[]`), RSS-фоллбэк, `CheckNewVacanciesTool`, `NotifyVacancyTool`, `MarkVacancyTool`. |
-| `SourceMonitor` | PSR-16 `CacheInterface` + `RedisOperator`, атомарные локи (`SET NX EX`), жизненный цикл эфемерного `HOME` в `AgyAgent`, проброс моделей из `AgentProvider`, `SourceMonitorCommand` и `source:report --daily`. |
-| `Queue` | `ScheduleOperator` (`schedule.resolve` / `schedule.due` для строк, композитов массивов, шаблонов и `timezone` на `dragonmantank/cron-expression`), `QueueMixin` (дедупликация `push()`, `pending()`, `state()`), чтение RESP-массивов, управление (`--status`/`--switch`/`--remove`/`--clear`) и последовательное FIFO-выполнение в `WorkDispatcher`. |
+| `OpenRouter` | `OpenRouterDispatcher` (`ingest()`, `pending()`, `count()`), `GetPendingModelsTool` (`sync=false/true`, `limit`), `MarkModelTool` (`published`/`skipped`/`ValueError`) и NAT64 IPv6 failover в `OpenRouterClient`. |
+| `FL` | `FLDispatcher`, `FLOperator`, `FLMixin` (`Dom\HTMLDocument` + `SimpleXMLElement`), дедупликация по `project_id`/`hash`, отсев мелких задач в `skipped`, RSS-фоллбэк, `GetPendingOrdersTool`, `NotifyOrderTool`, `MarkOrderTool`. |
+| `HH` | `HHDispatcher`, `HHOperator`, `HHMixin` (`HH-Lux-InitialState` через `Dom\HTMLDocument`, склейка `address`, `hh_schedule[]`), RSS-фоллбэк, `GetPendingVacanciesTool`, `NotifyVacancyTool`, `MarkVacancyTool`. |
+| `SourceMonitor` | PSR-16 `CacheInterface` + `RedisProvider`, атомарные локи (`SET NX EX`), pre-check диспатчеров (пропуск агента при `0` pending / ошибке синка), жизненный цикл эфемерного `HOME` в `AgyAgent`, проброс моделей из `AgentProvider`, `SourceMonitorCommand` и `source:report --daily`. |
+| `Queue` | `ScheduleOperator` (`schedule.resolve` / `schedule.due` для строк, композитов массивов, шаблонов и `timezone` на `dragonmantank/cron-expression`), `QueueMixin` (дедупликация `push()`, `pending()`, `pause()`), чтение RESP-массивов, управление (`--status`/`--switch`/`--remove`/`--clear`) и последовательное FIFO-выполнение в `WorkDispatcher`. |
 
 ---
 
@@ -204,6 +204,7 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 │   │   ├── Dispatchers/
 │   │   │   ├── Source/         # AbstractDispatcher, OpenRouterDispatcher, FLDispatcher, HHDispatcher, ReportDispatcher
 │   │   │   └── Telegram/       # AbstractDispatcher, PublishDispatcher, DeleteDispatcher, DeleteByTextDispatcher, EditDispatcher, SearchPostsDispatcher
+│   │   ├── Enums/              # SourceStatus
 │   │   ├── Inflectors/         # SourceInflector
 │   │   ├── Middlewares/        # CorsDecoratorMiddleware, CredentialsMiddleware, ProfilerMiddleware
 │   │   ├── Mixins/             # AbstractMixin, FLMixin, HHMixin, TelegramMixin
@@ -211,7 +212,8 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 │   │   ├── Observers/          # AbstractObserver, TelegramObserver
 │   │   ├── Operators/          # AbstractOperator, FLOperator, HHOperator
 │   │   ├── Strategies/         # McpJsonStrategy
-│   │   └── Tools/              # 15 MCP-инструментов (Mcp/, Telegram/, OpenRouter/, FL/, HH/)
+│   │   ├── Tools/              # 15 MCP-инструментов (Mcp/, Telegram/, OpenRouter/, FL/, HH/)
+│   │   └── Traits/             # PendingTrait, SourceTrait
 │   ├── Cli/
 │   │   ├── Commands/           # AbstractCommand, HelloWorldCommand, MigrateCommand, QueueManagerCommand, SourceMonitorCommand, SourceReportCommand
 │   │   ├── Console/            # SymfonyConsole
@@ -220,7 +222,7 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 │   └── Magistrale/
 │       ├── Agents/             # AbstractAgent, AgyAgent, HermesAgent
 │       ├── Clients/            # AbstractClient, TelegramClient, OpenRouterClient, FLClient, HHClient
-│       ├── Contracts/          # Контракты инфраструктуры (включая PSR-16 CacheInterface)
+│       ├── Contracts/          # Контракты инфраструктуры (включая PSR-16 CacheInterface и PendingInterface)
 │       ├── Dispatchers/
 │       │   ├── Migration/      # AbstractDispatcher, UpDispatcher, DownDispatcher, CreateDispatcher
 │       │   └── Queue/          # AbstractDispatcher, WorkDispatcher, StatusDispatcher, SwitchDispatcher, RemoveDispatcher, ClearDispatcher
@@ -229,10 +231,10 @@ docker exec mcp-telegram-editor vendor/bin/phpunit --testdox
 │       ├── Logging/            # ConsoleLogger, StderrLogger
 │       ├── Mixins/             # CommandMixin, EloquentMixin, QueryMixin, QueueMixin
 │       ├── Models/             # Migration
-│       ├── Operators/          # MigrateOperator, RedisOperator, ScheduleOperator
+│       ├── Operators/          # MigrateOperator, ScheduleOperator
 │       ├── Providers/          # AgentProvider, CallbackProvider, ClientProvider, DatabaseServiceProvider, McpServiceProvider, RedisProvider, TemplateProvider
 │       └── Traits/             # MacroableTrait, ObservableTrait, OperableTrait
-├── tests/                      # Тесты PHPUnit 13.4 (34 теста, 311 проверок)
+├── tests/                      # Тесты PHPUnit 13.4 (35 тестов, 334 проверки)
 ├── _ide_helper.php             # Стабы для IDE (Intelephense)
 ├── Dockerfile                  # php:8.6-cli-alpine + composer:2.11 + mbstring/pdo_pgsql/zip
 ├── docker-compose.yml
