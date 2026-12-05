@@ -1,12 +1,37 @@
 <?php namespace App\Models;
 
+use App\Enums\SourceStatus;
+use App\Traits\SourceTrait;
 use Illuminate\Database\Eloquent\Model;
 
 class OpenRouterModel extends Model
 {
+    use SourceTrait;
+
+    public $incrementing = false;
+
     protected $table = 'openrouter_models';
 
-    protected $fillable = ['model_id', 'name', 'accessible', 'context_length', 'modality', 'published', 'released_at'];
+    protected $primaryKey = 'model_id';
 
-    protected $casts = ['published' => 'boolean', 'released_at' => 'datetime'];
+    protected $keyType = 'string';
+
+    protected $fillable = [
+        'model_id',
+        'name',
+        'accessible',
+        'context_length',
+        'modality',
+        'status',
+        'released_at'
+    ];
+
+    protected $hidden = [
+        'status'
+    ];
+
+    protected $casts = [
+        'status' => SourceStatus::class,
+        'released_at' => 'datetime'
+    ];
 }

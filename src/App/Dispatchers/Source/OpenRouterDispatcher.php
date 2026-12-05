@@ -1,12 +1,14 @@
 <?php namespace App\Dispatchers\Source;
 
-use App\Models\OpenRouterModel;
-use Magistrale\Contracts\CallbackInterface;
+use App\Traits\PendingTrait;
+use Magistrale\Contracts\{CallbackInterface, PendingInterface};
 use RuntimeException;
 use Throwable;
 
-class OpenRouterDispatcher extends AbstractDispatcher
+class OpenRouterDispatcher extends AbstractDispatcher implements PendingInterface
 {
+    use PendingTrait;
+
     public function setCallback(CallbackInterface $callback): void
     {
         $callback->container['openrouter.free'] = fn(array $pricing) => $pricing['prompt'] === '0' && $pricing['completion'] === '0'; $this->callback = $callback;
@@ -36,7 +38,7 @@ class OpenRouterDispatcher extends AbstractDispatcher
                 ];
             }
 
-            $this->results = OpenRouterModel::ingest(array_reverse($this->upsert), 'model_id', fn(string $id) => $this->upsert[$id]);
+            if($this->upsert) $this->results = $this->model::ingest(array_reverse($this->upsert), 'model_id', fn(string $id) => $this->upsert[$id]);
 
             $this->logger->info(sprintf('OpenRouter sync: %d new', count($this->results)));
 

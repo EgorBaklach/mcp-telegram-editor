@@ -1,29 +1,33 @@
 <?php namespace App\Dispatchers\Source;
 
-use App\Models\FLOrder;
+use App\Enums\SourceStatus;
+use App\Traits\PendingTrait;
+use Magistrale\Contracts\PendingInterface;
 use RuntimeException;
 use Throwable;
 
-class FLDispatcher extends AbstractDispatcher
+class FLDispatcher extends AbstractDispatcher implements PendingInterface
 {
+    use PendingTrait;
+
     public function dispatch(mixed $payload = null): bool
     {
         $this->results = []; $this->upsert = [];
 
         try
         {
-            FLOrder::query()->where('created_at', '<', date('Y-m-d H:i:s', strtotime($this->client->config['criteria']['ttl'])))->delete();
+            $this->model::query()->where('created_at', '<', date('Y-m-d H:i:s', strtotime($this->client->config['criteria']['ttl'])))->delete();
 
             if(!$this->callback->fetch('native') && !$this->callback->fetch('rss')) throw new RuntimeException('FL.ru catalog and RSS fetch failed');
 
-            foreach(FLOrder::ingest(array_reverse($this->upsert), 'project_id') as $id)
+            foreach($this->model::ingest(array_reverse($this->upsert), 'project_id') as $id)
             {
                 if(!$description = $this->callback->fetch('description', $order = $this->upsert[$id])) continue;
 
-                $this->results[] = ['description' => $description, 'published' => null] + $order;
+                $this->results[] = ['description' => $description, 'status' => SourceStatus::pending->value] + $order;
             }
 
-            FLOrder::upsert($this->results, ['project_id'], ['description', 'published']);
+            $this->model::upsert($this->results, ['project_id'], ['description', 'status']);
 
             $this->logger->info(sprintf('FL sync: %d new', count($this->results)));
 

@@ -1,12 +1,13 @@
 <?php namespace Tests;
 
+use App\Dispatchers\Source\{FLDispatcher, HHDispatcher, OpenRouterDispatcher};
 use Cli\Commands\QueueManagerCommand;
 use Cron\CronExpression;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use Magistrale\Agents\AgyAgent;
-use Magistrale\Contracts\{CacheInterface, OperableInterface};
+use Magistrale\Contracts\{CacheInterface, DispatcherInterface, OperableInterface, PendingInterface};
 use Magistrale\Dispatchers\Queue\WorkDispatcher;
 use PHPUnit\Framework\Attributes\TestDox;
 use Symfony\Component\Console\Command\Command;
@@ -216,6 +217,26 @@ class QueueTest extends TestCase
                 return new Process(['php', '-r', 'echo "Done";']);
             }
         };
+
+        $stub = new class implements DispatcherInterface, PendingInterface
+        {
+            public function dispatch(mixed $payload = null): bool
+            {
+                return true;
+            }
+
+            public function pending(): array
+            {
+                return [];
+            }
+
+            public function count(): int
+            {
+                return 1;
+            }
+        };
+
+        foreach([OpenRouterDispatcher::class, FLDispatcher::class, HHDispatcher::class] as $source) $this->container->add($source, $stub);
 
         $this->container->add(AgyAgent::class, $agent);
 

@@ -6,7 +6,7 @@
 ?>
 <b>📊 Сводный отчёт source-monitor за 24 часа (<?php echo date('d.m.Y H:i') ?> UTC)</b><br>
 <?php foreach($sources as $source => $stats): ?>
-<br><b>🔹 <?php echo strtoupper($source) ?>:</b><br>
+<br><b>🔹 <?php echo basename(str_replace('\\', '/', $source)) ?>:</b><br>
 • Найдено за сутки: <b><?php echo $stats['total'] ?></b><br>
 • Опубликовано: <b><?php echo $stats['published'] ?></b><br>
 <?php endforeach ?>

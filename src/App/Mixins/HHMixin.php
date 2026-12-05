@@ -1,6 +1,7 @@
 <?php namespace App\Mixins;
 
 use App\Dispatchers\Source\HHDispatcher;
+use App\Enums\SourceStatus;
 use Closure;
 use Psr\Http\Message\ResponseInterface;
 
@@ -65,7 +66,7 @@ class HHMixin extends AbstractMixin
                     'link' => $item['links']['desktop'],
                     'salary' => $salary,
                     'description' => $this->clean(implode(' ', array_filter($item['snippet']))) ?: '',
-                    'published' => false,
+                    'status' => SourceStatus::skipped->value,
                 ]);
             }
 
@@ -97,7 +98,7 @@ class HHMixin extends AbstractMixin
                     'link' => $link,
                     'salary' => $salary,
                     'description' => $this->clean($raw) ?: '',
-                    'published' => false,
+                    'status' => SourceStatus::skipped->value,
                 ]);
             }
 

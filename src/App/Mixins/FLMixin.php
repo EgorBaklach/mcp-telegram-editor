@@ -1,6 +1,7 @@
 <?php namespace App\Mixins;
 
 use App\Dispatchers\Source\FLDispatcher;
+use App\Enums\SourceStatus;
 use Closure;
 use Psr\Http\Message\ResponseInterface;
 
@@ -36,7 +37,7 @@ class FLMixin extends AbstractMixin
                     'link' => str_starts_with($href, 'http') ? $href : 'https://www.fl.ru'.$href,
                     'budget' => $budget,
                     'description' => $description,
-                    'published' => false,
+                    'status' => SourceStatus::skipped->value,
                 ];
             }
 
@@ -74,7 +75,7 @@ class FLMixin extends AbstractMixin
                     'link' => $link,
                     'budget' => $budget,
                     'description' => $description,
-                    'published' => false,
+                    'status' => SourceStatus::skipped->value,
                 ];
             }
 

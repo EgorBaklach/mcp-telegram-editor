@@ -1,14 +1,16 @@
 <?php namespace Tests;
 
 use App\Dispatchers\Source\FLDispatcher;
+use App\Enums\SourceStatus;
 use App\Models\FLOrder;
-use App\Tools\FL\{CheckNewOrdersTool, MarkOrderTool, NotifyOrderTool};
+use App\Tools\FL\{GetPendingOrdersTool, MarkOrderTool, NotifyOrderTool};
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use InvalidArgumentException;
 use Magistrale\Clients\{FLClient, TelegramClient};
 use PHPUnit\Framework\Attributes\TestDox;
 use Psr\Http\Message\ResponseInterface;
+use ValueError;
 
 class FLTest extends TestCase
 {
@@ -34,7 +36,7 @@ class FLTest extends TestCase
         parent::tearDown();
     }
 
-    #[TestDox('FLDispatcher и FLMixin: парсят HTML-каталог, дедуплицируют по project_id и hash, отсеивают мелкие задачи в published=false и возвращают только published IS NULL')]
+    #[TestDox('FLDispatcher и FLMixin: парсят HTML-каталог, дедуплицируют по project_id и hash, отсеивают мелкие задачи в status=skipped и возвращают только status=pending')]
     public function testFLDispatcherHtmlCatalogDeduplicationAndSmallTaskFiltering(): void
     {
         $existingTitle = 'Разработка CRM на Laravel';
@@ -49,7 +51,7 @@ class FLTest extends TestCase
             'link' => 'https://www.fl.ru/projects/999/old.html',
             'budget' => '100 000 ₽',
             'description' => 'Старый заказ',
-            'published' => false,
+            'status' => SourceStatus::skipped,
         ]);
         FLOrder::where('project_id', 999)->update(['created_at' => date('Y-m-d H:i:s', strtotime('-31 days'))]);
 
@@ -60,7 +62,7 @@ class FLTest extends TestCase
             'link' => 'https://www.fl.ru/projects/1001/crm.html',
             'budget' => $existingBudget,
             'description' => 'Полное описание существующего заказа',
-            'published' => false,
+            'status' => SourceStatus::skipped,
         ]);
 
         $initialHtml = '<html><head><meta name="csrf-token" content="test-csrf-123"></head><body></body></html>';
@@ -118,19 +120,21 @@ class FLTest extends TestCase
         $this->assertTrue($dispatcher->dispatch());
 
         $results = $dispatcher->getResults();
-        $this->assertCount(1, $results, 'Агенту должен возвращаться только 1 крупный новый оффер с published IS NULL');
+        $this->assertCount(1, $results, 'Агенту должен возвращаться только 1 крупный новый оффер со статусом pending');
         $this->assertSame(1005, $results[0]['project_id']);
         $this->assertStringContainsString('PostgreSQL', $results[0]['description']);
 
         $this->assertNull(FLOrder::where('project_id', 999)->first(), 'Заказ старше 30 дней должен автоматически удаляться по TTL');
         $this->assertNull(FLOrder::where('project_id', 1002)->first(), 'Клон 1002 должен быть отсечен по совпадению hash без записи дубля');
-        $this->assertFalse(FLOrder::where('project_id', 1003)->first()->published, 'Мелкий заказ за 500 ₽ должен сохраниться с published=false');
-        $this->assertFalse(FLOrder::where('project_id', 1004)->first()->published, 'Заказ с коротким описанием (<150 символов) должен сохраниться с published=false');
-        $this->assertNull(FLOrder::where('project_id', 1005)->first()->published, 'Целевой крупный заказ должен иметь published=null');
+        $this->assertSame(SourceStatus::skipped, FLOrder::where('project_id', 1003)->first()->status, 'Мелкий заказ за 500 ₽ должен сохраниться со статусом skipped');
+        $this->assertSame(SourceStatus::skipped, FLOrder::where('project_id', 1004)->first()->status, 'Заказ с коротким описанием (<150 символов) должен сохраниться со статусом skipped');
+        $this->assertSame(SourceStatus::pending, FLOrder::where('project_id', 1005)->first()->status, 'Целевой крупный заказ должен иметь status=pending');
+        $this->assertSame(1, $dispatcher->count());
+        $this->assertCount(1, $dispatcher->pending());
     }
 
-    #[TestDox('CheckNewOrdersTool, фоллбек на RSS, NotifyOrderTool и MarkOrderTool: при сбое сессионного фильтра переключается на RSS, рендерит шаблон fl.plate.php и обновляет статус')]
-    public function testCheckNewOrdersToolRssFallbackAndNotifyAndMarkTools(): void
+    #[TestDox('GetPendingOrdersTool, фоллбек на RSS, NotifyOrderTool и MarkOrderTool: при сбое сессионного фильтра переключается на RSS, читает pending без синка и обновляет статус')]
+    public function testGetPendingOrdersToolRssFallbackAndNotifyAndMarkTools(): void
     {
         $rssXml = '<?xml version="1.0" encoding="UTF-8"?>
             <rss version="2.0"><channel>
@@ -178,14 +182,20 @@ class FLTest extends TestCase
         $this->container->add(FLClient::class, $client);
         $this->container->add(TelegramClient::class, $tgMock);
 
-        $tool = $this->container->get(CheckNewOrdersTool::class);
-        $ok = json_decode($tool->check(), true);
+        $tool = $this->container->get(GetPendingOrdersTool::class);
+        $ok = json_decode($tool->get(true), true);
         $this->assertSame('ok', $ok['status']);
-        $this->assertCount(1, $ok['new_orders']);
-        $this->assertSame(2001, $ok['new_orders'][0]['project_id']);
-        $this->assertSame('120 000 ₽', $ok['new_orders'][0]['budget']);
+        $this->assertCount(1, $ok['orders']);
+        $this->assertSame(2001, $ok['orders'][0]['project_id']);
+        $this->assertSame('120 000 ₽', $ok['orders'][0]['budget']);
 
-        $err = json_decode($tool->check(), true);
+        // Без флага sync читает pending напрямую из БД (без повторного HTTP-вызова RSS)
+        $fromDb = json_decode($tool->get(), true);
+        $this->assertSame('ok', $fromDb['status']);
+        $this->assertCount(1, $fromDb['orders']);
+        $this->assertSame(2001, $fromDb['orders'][0]['project_id']);
+
+        $err = json_decode($tool->get(true), true);
         $this->assertSame('error', $err['status']);
 
         $notifyTool = $this->container->get(NotifyOrderTool::class);
@@ -202,14 +212,24 @@ class FLTest extends TestCase
         $this->assertStringContainsString('<pre>Здравствуйте! Готов реализовать обмен &lt;REST&gt;.</pre>', $sentHtml);
 
         $markTool = $this->container->get(MarkOrderTool::class);
-        $this->assertSame('success', $markTool->mark(2001, true));
-        $this->assertTrue(FLOrder::where('project_id', 2001)->first()->published);
+        $this->assertSame('success', $markTool->mark(2001));
+        $this->assertSame(SourceStatus::published, FLOrder::where('project_id', 2001)->first()->status);
 
-        $this->assertSame('success', $markTool->mark(2001, false));
-        $this->assertFalse(FLOrder::where('project_id', 2001)->first()->published);
-        $this->assertSame('not found', $markTool->mark(999999, true));
+        $this->assertSame('success', $markTool->mark(2001, 'skipped'));
+        $this->assertSame(SourceStatus::skipped, FLOrder::where('project_id', 2001)->first()->status);
+        $this->assertSame('not found', $markTool->mark(999999));
+
+        try
+        {
+            $markTool->mark(2001, 'invalid');
+            $this->fail('Ожидалось исключение ValueError при невалидном статусе');
+        }
+        catch(ValueError)
+        {
+            $this->addToAssertionCount(1);
+        }
 
         $this->expectException(InvalidArgumentException::class);
-        $markTool->mark(0, true);
+        $markTool->mark(0);
     }
 }

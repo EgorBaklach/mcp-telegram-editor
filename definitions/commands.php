@@ -1,7 +1,6 @@
 <?php
 
-use App\Dispatchers\Source\ReportDispatcher;
-use App\Models\{FLOrder, HHVacancy, OpenRouterModel};
+use App\Dispatchers\Source\{FLDispatcher, HHDispatcher, OpenRouterDispatcher, ReportDispatcher};
 use Cli\Commands\{HelloWorldCommand, MigrateCommand, QueueManagerCommand, SourceMonitorCommand, SourceReportCommand};
 use Magistrale\Agents\AgyAgent;
 use Magistrale\Dispatchers\Migration\{CreateDispatcher, DownDispatcher, UpDispatcher};
@@ -58,19 +57,19 @@ return [
         'openrouter' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг бесплатных AI-моделей OpenRouter'],
             'agent' => [AgyAgent::class, 'gemini-4-neon-xhigh'],
-            'model' => OpenRouterModel::class,
+            'dispatcher' => OpenRouterDispatcher::class,
             'lock' => 'lock:source:openrouter',
         ],
         'fl' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых заказов FL.ru'],
-            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-xhigh'],
-            'model' => FLOrder::class,
+            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-high'],
+            'dispatcher' => FLDispatcher::class,
             'lock' => 'lock:source:fl',
         ],
         'hh' => [
             'option' => [null, InputOption::VALUE_NONE, 'Запустить мониторинг новых вакансий HH.ru'],
-            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-xhigh'],
-            'model' => HHVacancy::class,
+            'agent' => [AgyAgent::class, 'gemini-4-hydrogen-high'],
+            'dispatcher' => HHDispatcher::class,
             'lock' => 'lock:source:hh',
         ],
     ],

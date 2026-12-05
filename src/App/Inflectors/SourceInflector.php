@@ -7,6 +7,6 @@ class SourceInflector extends AbstractInflector
 {
     public function __invoke(AbstractDispatcher $dispatcher): void
     {
-        if($source = $this->sources($dispatcher)) $dispatcher->setClient($source);
+        if($source = $this->sources($dispatcher)) $dispatcher->setup(...$source);
     }
 }

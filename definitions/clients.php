@@ -45,6 +45,7 @@ return [
         ],
         'criteria' => [
             'ttl' => '-30 days',
+            'limit' => 10,
             'min_budget' => 3000,
             'min_length' => 150,
             'stop_words' => [
@@ -74,6 +75,7 @@ return [
         ],
         'criteria' => [
             'ttl' => '-30 days',
+            'limit' => 10,
             'min_length' => 150,
             'stop_words' => [
                 '1с:предприятие', '1с: предприятие', '1с предприятие', 'платформы 1с', 'конфигураций 1с',
@@ -87,6 +89,9 @@ return [
         'nat64_ips' => array_values(array_filter(explode(',', getenv('OPENROUTER_NAT64_IPS') ?: ''))),
         'timeout' => 10.0,
         'decode_content' => 'gzip, deflate',
+        'criteria' => [
+            'limit' => 10,
+        ],
     ],
     TelegramClient::class => [
         'base_uri' => 'https://api.telegram.org/bot'.getenv('TELEGRAM_BOT_TOKEN').'/',

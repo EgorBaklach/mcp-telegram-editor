@@ -1,6 +1,7 @@
 <?php namespace App\Dispatchers\Source;
 
 use Illuminate\Database\Capsule\Manager as Capsule;
+use Illuminate\Database\Eloquent\Model;
 use Magistrale\Clients\AbstractClient as Client;
 use Magistrale\Contracts\{DispatcherInterface, MacroableInterface, ObservableInterface, OperableInterface, ResultInterface};
 use Magistrale\Traits\{MacroableTrait, ObservableTrait, OperableTrait};
@@ -12,15 +13,17 @@ abstract class AbstractDispatcher implements DispatcherInterface, ResultInterfac
 
     public readonly Client $client;
 
+    public readonly Model $model;
+
     protected array $results = [];
 
     protected array $upsert = [];
 
     public function __construct(protected readonly Capsule $capsule, protected readonly LoggerInterface $logger) {}
 
-    public function setClient(Client $client): void
+    public function setup(Client $client, Model $model): void
     {
-        $this->client = $client;
+        $this->client = $client; $this->model = $model;
     }
 
     public function getResults(): array

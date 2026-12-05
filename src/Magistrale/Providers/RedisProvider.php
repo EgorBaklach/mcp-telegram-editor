@@ -3,7 +3,11 @@
 use DateInterval;
 use DateTimeImmutable;
 use Framework\Providers\AbstractProvider;
-use Magistrale\Contracts\{CacheInterface, OperableInterface};
+use Magistrale\Contracts\{
+    CacheInterface,
+    CallbackInterface,
+    OperableInterface
+};
 use Magistrale\Traits\OperableTrait;
 use NoDiscard;
 use RuntimeException;
@@ -22,6 +26,23 @@ final class RedisProvider extends AbstractProvider
             use OperableTrait;
 
             public function __construct(public readonly array $config) {}
+
+            public function setCallback(CallbackInterface $callback): void
+            {
+                $callback->container['redis.encode'] = function(array $args): string
+                {
+                    $eol = chr(13).PHP_EOL; $payload = '*'.count($args).$eol;
+
+                    foreach($args as $arg)
+                    {
+                        $item = (string) $arg; $payload .= '$'.strlen($item).$eol.$item.$eol;
+                    }
+
+                    return $payload;
+                };
+
+                $this->callback = $callback;
+            }
 
             public function get(string $key, mixed $default = null): mixed
             {

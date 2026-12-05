@@ -7,6 +7,6 @@ class SourceReportCommand extends AbstractCommand
 {
     public function handle(string $option, array $config, mixed $payload = null): bool
     {
-        return parent::handle($option, $config, $this->callback->array('get', $this->commands, SourceMonitorCommand::class));
+        return parent::handle($option, $config, $this->container->get('sources'));
     }
 }

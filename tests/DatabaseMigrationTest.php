@@ -131,4 +131,26 @@ class DatabaseMigrationTest extends TestCase
 
         $this->assertFalse($up->dispatch());
     }
+
+    #[TestDox('Миграция replace_published_with_status: корректно откатывается (down), накатывается повторно (up) и размещает status до created_at/updated_at')]
+    public function testReplacePublishedWithStatusMigrationReversible(): void
+    {
+        $migration = require 'database/migrations/2026_12_04_190500_replace_published_with_status.php';
+
+        $migration->down();
+        $this->assertTrue(Capsule::schema()->hasColumn('openrouter_models', 'published'));
+        $this->assertTrue(Capsule::schema()->hasColumn('fl_orders', 'published'));
+        $this->assertTrue(Capsule::schema()->hasColumn('hh_vacancies', 'published'));
+        $this->assertFalse(Capsule::schema()->hasColumn('fl_orders', 'status'));
+
+        $migration->up();
+
+        foreach(['openrouter_models', 'fl_orders', 'hh_vacancies'] as $table)
+        {
+            $this->assertTrue(Capsule::schema()->hasColumn($table, 'status'));
+            $this->assertFalse(Capsule::schema()->hasColumn($table, 'published'));
+            $columns = array_column(Capsule::select('SELECT column_name FROM information_schema.columns WHERE table_name = ? ORDER BY ordinal_position', [$table]), 'column_name');
+            $this->assertSame(['status', 'created_at', 'updated_at'], array_slice($columns, -3));
+        }
+    }
 }

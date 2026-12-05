@@ -1,7 +1,6 @@
 <?php namespace Magistrale\Inflectors;
 
 use Framework\Inflectors\AbstractInflector as BaseInflector;
-use Magistrale\Clients\AbstractClient;
 use Magistrale\Contracts\{MixinInterface, ObserverInterface, OperatorInterface};
 
 /**
@@ -9,7 +8,7 @@ use Magistrale\Contracts\{MixinInterface, ObserverInterface, OperatorInterface};
  * @method MixinInterface|null mixins(object $object)
  * @method ObserverInterface|null observers(object $object)
  * @method OperatorInterface|null operators(object $object)
- * @method AbstractClient|null sources(object $object)
+ * @method array|null sources(object $object)
  */
 abstract class AbstractInflector extends BaseInflector
 {
@@ -17,7 +16,7 @@ abstract class AbstractInflector extends BaseInflector
     {
         $object = array_first($arguments); $container = $this->container(); $items = $container->get($definition);
 
-        if($target = $items[$object::class] ?? $items[get_parent_class($object)] ?? array_find($items, fn(mixed $entry, string $type) => $object instanceof $type))
+        if($target = array_reduce([$object::class, ...class_parents($object), ...class_implements($object)], fn(mixed $carry, string $class) => $carry ?? $items[$class] ?? null))
         {
             return is_array($target) ? array_map($container->get(...), $target) : $container->get($target);
         }

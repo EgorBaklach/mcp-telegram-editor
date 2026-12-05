@@ -1,14 +1,16 @@
 <?php namespace Tests;
 
 use App\Dispatchers\Source\HHDispatcher;
+use App\Enums\SourceStatus;
 use App\Models\HHVacancy;
-use App\Tools\HH\{CheckNewVacanciesTool, MarkVacancyTool, NotifyVacancyTool};
+use App\Tools\HH\{GetPendingVacanciesTool, MarkVacancyTool, NotifyVacancyTool};
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use InvalidArgumentException;
 use Magistrale\Clients\{HHClient, TelegramClient};
 use PHPUnit\Framework\Attributes\TestDox;
 use Psr\Http\Message\ResponseInterface;
+use ValueError;
 
 class HHTest extends TestCase
 {
@@ -52,7 +54,7 @@ class HHTest extends TestCase
             'link' => 'https://ekaterinburg.hh.ru/vacancy/999',
             'salary' => 'от 100 000 ₽',
             'description' => 'Старое описание',
-            'published' => false,
+            'status' => SourceStatus::skipped,
         ]);
         HHVacancy::where('vacancy_id', 999)->update(['created_at' => date('Y-m-d H:i:s', strtotime('-31 days'))]);
 
@@ -66,7 +68,7 @@ class HHTest extends TestCase
             'link' => 'https://ekaterinburg.hh.ru/vacancy/1001',
             'salary' => $existingSalary,
             'description' => 'Уже сохраненная вакансия',
-            'published' => false,
+            'status' => SourceStatus::skipped,
         ]);
 
         $catalogState = [
@@ -176,13 +178,15 @@ class HHTest extends TestCase
         $this->assertNull(HHVacancy::where('vacancy_id', 999)->first(), 'Вакансия старше 30 дней должна удаляться по TTL');
         $this->assertNull(HHVacancy::where('vacancy_id', 1002)->first(), 'Клон 1002 из другого города должен отсекаться по совпадению hash');
         $this->assertNull(HHVacancy::where('vacancy_id', 1099)->first(), 'Похожая вакансия за пределами totalResults не должна попадать в БД');
-        $this->assertFalse(HHVacancy::where('vacancy_id', 1004)->first()->published, 'Вакансия с коротким описанием (<150 символов) должна остаться с published=false');
-        $this->assertNull(HHVacancy::where('vacancy_id', 1005)->first()->published);
-        $this->assertNull(HHVacancy::where('vacancy_id', 1006)->first()->published);
+        $this->assertSame(SourceStatus::skipped, HHVacancy::where('vacancy_id', 1004)->first()->status, 'Вакансия с коротким описанием (<150 символов) должна остаться со статусом skipped');
+        $this->assertSame(SourceStatus::pending, HHVacancy::where('vacancy_id', 1005)->first()->status);
+        $this->assertSame(SourceStatus::pending, HHVacancy::where('vacancy_id', 1006)->first()->status);
+        $this->assertSame(2, $dispatcher->count());
+        $this->assertCount(2, $dispatcher->pending());
     }
 
-    #[TestDox('CheckNewVacanciesTool, фоллбек на RSS, NotifyVacancyTool и MarkVacancyTool: при сбое каталога переключается на RSS, рендерит шаблон hh.plate.php и обновляет статус')]
-    public function testCheckNewVacanciesToolRssFallbackAndNotifyAndMarkTools(): void
+    #[TestDox('GetPendingVacanciesTool, фоллбек на RSS, NotifyVacancyTool и MarkVacancyTool: при сбое каталога переключается на RSS, читает pending без синка и обновляет статус')]
+    public function testGetPendingVacanciesToolRssFallbackAndNotifyAndMarkTools(): void
     {
         $rssXml = '<?xml version="1.0" encoding="UTF-8"?>
             <rss version="2.0"><channel>
@@ -230,16 +234,22 @@ class HHTest extends TestCase
         $this->container->add(HHClient::class, $client);
         $this->container->add(TelegramClient::class, $tgMock);
 
-        $tool = $this->container->get(CheckNewVacanciesTool::class);
-        $ok = json_decode($tool->check(), true);
+        $tool = $this->container->get(GetPendingVacanciesTool::class);
+        $ok = json_decode($tool->get(true), true);
         $this->assertSame('ok', $ok['status']);
-        $this->assertCount(1, $ok['new_vacancies']);
-        $this->assertSame(2001, $ok['new_vacancies'][0]['vacancy_id']);
-        $this->assertSame('Контур', $ok['new_vacancies'][0]['company']);
-        $this->assertSame('Екатеринбург', $ok['new_vacancies'][0]['address']);
-        $this->assertSame('от 200 000 до 280 000 ₽', $ok['new_vacancies'][0]['salary']);
+        $this->assertCount(1, $ok['vacancies']);
+        $this->assertSame(2001, $ok['vacancies'][0]['vacancy_id']);
+        $this->assertSame('Контур', $ok['vacancies'][0]['company']);
+        $this->assertSame('Екатеринбург', $ok['vacancies'][0]['address']);
+        $this->assertSame('от 200 000 до 280 000 ₽', $ok['vacancies'][0]['salary']);
 
-        $err = json_decode($tool->check(), true);
+        // Без флага sync читает pending напрямую из БД (без повторного HTTP-вызова RSS)
+        $fromDb = json_decode($tool->get(), true);
+        $this->assertSame('ok', $fromDb['status']);
+        $this->assertCount(1, $fromDb['vacancies']);
+        $this->assertSame(2001, $fromDb['vacancies'][0]['vacancy_id']);
+
+        $err = json_decode($tool->get(true), true);
         $this->assertSame('error', $err['status']);
 
         $notifyTool = $this->container->get(NotifyVacancyTool::class);
@@ -259,14 +269,24 @@ class HHTest extends TestCase
         $this->assertStringContainsString('<pre>Добрый день! Опыт коммерческой разработки на PHP &gt; 6 лет.</pre>', $sentHtml);
 
         $markTool = $this->container->get(MarkVacancyTool::class);
-        $this->assertSame('success', $markTool->mark(2001, true));
-        $this->assertTrue(HHVacancy::where('vacancy_id', 2001)->first()->published);
+        $this->assertSame('success', $markTool->mark(2001));
+        $this->assertSame(SourceStatus::published, HHVacancy::where('vacancy_id', 2001)->first()->status);
 
-        $this->assertSame('success', $markTool->mark(2001, false));
-        $this->assertFalse(HHVacancy::where('vacancy_id', 2001)->first()->published);
-        $this->assertSame('not found', $markTool->mark(999999, true));
+        $this->assertSame('success', $markTool->mark(2001, 'skipped'));
+        $this->assertSame(SourceStatus::skipped, HHVacancy::where('vacancy_id', 2001)->first()->status);
+        $this->assertSame('not found', $markTool->mark(999999));
+
+        try
+        {
+            $markTool->mark(2001, 'invalid');
+            $this->fail('Ожидалось исключение ValueError при невалидном статусе');
+        }
+        catch(ValueError)
+        {
+            $this->addToAssertionCount(1);
+        }
 
         $this->expectException(InvalidArgumentException::class);
-        $markTool->mark(0, true);
+        $markTool->mark(0);
     }
 }

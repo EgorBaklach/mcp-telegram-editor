@@ -1,18 +1,18 @@
 <?php namespace Tests;
 
 use App\Dispatchers\Source\OpenRouterDispatcher;
+use App\Enums\SourceStatus;
 use App\Models\OpenRouterModel;
 use App\Observers\TelegramObserver;
-use App\Tools\OpenRouter\{CheckNewModelsTool, MarkPublishedTool};
+use App\Tools\OpenRouter\{GetPendingModelsTool, MarkModelTool};
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\{Request, Response};
 use Illuminate\Database\Capsule\Manager as Capsule;
 use InvalidArgumentException;
-use League\Container\DefinitionContainerInterface;
 use Magistrale\Clients\OpenRouterClient;
 use PHPUnit\Framework\Attributes\TestDox;
 use Psr\Http\Message\ResponseInterface;
-use RuntimeException;
+use ValueError;
 
 class OpenRouterTest extends TestCase
 {
@@ -38,7 +38,7 @@ class OpenRouterTest extends TestCase
         parent::tearDown();
     }
 
-    #[TestDox('SyncDispatcher и OpenRouterMixin: фильтруют платные модели, сохраняют бесплатные и корректно обновляют released_at без дубликатов даже при NULL в БД')]
+    #[TestDox('OpenRouterDispatcher: фильтрует платные модели, сохраняет бесплатные в status=pending и дедуплицирует без повторов')]
     public function testSyncDispatcherFiltersPaidDeduplicatesNullReleasedAtAndBackfills(): void
     {
         // Предварительно создаём существующую модель с released_at = NULL (уязвимый кейс для isset vs array_key_exists)
@@ -46,6 +46,7 @@ class OpenRouterTest extends TestCase
             'model_id' => 'vendor/existing-null:free',
             'name' => 'Existing Null ReleasedAt',
             'accessible' => 'free',
+            'status' => SourceStatus::published,
             'released_at' => null,
         ]);
 
@@ -79,6 +80,7 @@ class OpenRouterTest extends TestCase
         ]);
 
         $mock = $this->createStub(OpenRouterClient::class);
+        $mock->config = $this->container->get('clients')[OpenRouterClient::class];
         $mock->method('models')->willReturn(new Response(200, [], $payload));
         $this->container->add(OpenRouterClient::class, $mock);
 
@@ -91,50 +93,91 @@ class OpenRouterTest extends TestCase
         $this->assertSame(131072, $results[0]['context_length']);
         $this->assertSame('text->text', $results[0]['modality']);
 
-        // Проверяем, что для новой модели сохранился released_at, а существующая не продублировалась
+        // Проверяем, что новая модель сохранилась со статусом pending и released_at
         $created = OpenRouterModel::where('model_id', 'vendor/new-free:free')->first();
         $this->assertNotNull($created?->released_at, 'Поле released_at должно быть заполнено у новой модели');
+        $this->assertSame(SourceStatus::pending, $created->status);
+        $this->assertSame(1, $dispatcher->count());
+        $this->assertCount(1, $dispatcher->pending());
 
-        // Повторная синхронизация того же ответа должна вернуть 0 новых моделей
+        // Повторная синхронизация того же ответа должна вернуть 0 новых моделей, но pending-очередь сохраняется
         $this->assertTrue($dispatcher->dispatch());
         $this->assertCount(0, $dispatcher->getResults());
+        $this->assertSame(1, $dispatcher->count());
     }
 
-    #[TestDox('CheckNewModelsTool и MarkPublishedTool: обрабатывают успешный синк, ошибки HTTP/исключения и пометку модели как опубликованной')]
-    public function testCheckNewModelsAndMarkPublishedTools(): void
+    #[TestDox('GetPendingModelsTool и MarkModelTool: читают pending из БД без синка и с sync=true, уважают limit и фиксируют published/skipped')]
+    public function testGetPendingModelsAndMarkModelTools(): void
     {
         $mock = $this->createMock(OpenRouterClient::class);
+        $mock->config = $this->container->get('clients')[OpenRouterClient::class];
+        $mock->config['criteria']['limit'] = 1;
         $mock->expects($this->exactly(2))
             ->method('models')
             ->willReturnOnConsecutiveCalls(
                 new Response(200, [], json_encode([
-                    'data' => [[
-                        'id' => 'vendor/tool-model:free',
-                        'name' => 'Tool Model',
-                        'context_length' => 131072,
-                        'architecture' => ['modality' => 'text->text'],
-                        'description' => 'Tool model description',
-                        'supported_parameters' => ['tools'],
-                        'pricing' => ['prompt' => '0', 'completion' => '0'],
-                    ]],
+                    'data' => [
+                        [
+                            'id' => 'vendor/tool-model-1:free',
+                            'name' => 'Tool Model 1',
+                            'context_length' => 131072,
+                            'architecture' => ['modality' => 'text->text'],
+                            'pricing' => ['prompt' => '0', 'completion' => '0'],
+                        ],
+                        [
+                            'id' => 'vendor/tool-model-2:free',
+                            'name' => 'Tool Model 2',
+                            'context_length' => 65536,
+                            'architecture' => ['modality' => 'text->text'],
+                            'pricing' => ['prompt' => '0', 'completion' => '0'],
+                        ],
+                    ],
                 ])),
                 null
             );
 
         $this->container->add(OpenRouterClient::class, $mock);
 
-        $checkTool = $this->container->get(CheckNewModelsTool::class);
-        $okJson = json_decode($checkTool->check(), true);
-        $this->assertSame('ok', $okJson['status']);
-        $this->assertCount(1, $okJson['new_models']);
+        $getTool = $this->container->get(GetPendingModelsTool::class);
 
-        $errJson = json_decode($checkTool->check(), true);
+        // sync=true: синхронизирует и отдаёт пачку с учётом limit=1
+        $synced = json_decode($getTool->get(true), true);
+        $this->assertSame('ok', $synced['status']);
+        $this->assertCount(1, $synced['models']);
+
+        // sync=false (по умолчанию): читает из БД без повторного HTTP-запроса к OpenRouter
+        $fromDb = json_decode($getTool->get(), true);
+        $this->assertSame('ok', $fromDb['status']);
+        $this->assertCount(1, $fromDb['models']);
+        $firstId = $fromDb['models'][0]['model_id'];
+
+        // sync=true при сбое HTTP возвращает error
+        $errJson = json_decode($getTool->get(true), true);
         $this->assertSame('error', $errJson['status']);
 
-        $markTool = $this->container->get(MarkPublishedTool::class);
-        $this->assertSame('success', $markTool->mark('vendor/tool-model:free'));
-        $this->assertTrue(OpenRouterModel::where('model_id', 'vendor/tool-model:free')->first()->published);
+        $markTool = $this->container->get(MarkModelTool::class);
+        $this->assertSame('success', $markTool->mark($firstId));
+        $this->assertSame(SourceStatus::published, OpenRouterModel::where('model_id', $firstId)->first()->status);
+
+        // Следующий вызов get() возвращает вторую оставшуюся модель из очереди pending
+        $next = json_decode($getTool->get(), true);
+        $this->assertCount(1, $next['models']);
+        $secondId = $next['models'][0]['model_id'];
+        $this->assertNotSame($firstId, $secondId);
+
+        $this->assertSame('success', $markTool->mark($secondId, 'skipped'));
+        $this->assertSame(SourceStatus::skipped, OpenRouterModel::where('model_id', $secondId)->first()->status);
         $this->assertSame('not found', $markTool->mark('vendor/unknown:free'));
+
+        try
+        {
+            $markTool->mark($firstId, 'invalid');
+            $this->fail('Ожидалось исключение ValueError при невалидном статусе');
+        }
+        catch(ValueError)
+        {
+            $this->addToAssertionCount(1);
+        }
 
         $this->expectException(InvalidArgumentException::class);
         $markTool->mark('');
